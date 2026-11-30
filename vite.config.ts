@@ -28,6 +28,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
           globIgnores: ['assets/aistudio/**'],
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: ({ request }) => request.mode === 'navigate',

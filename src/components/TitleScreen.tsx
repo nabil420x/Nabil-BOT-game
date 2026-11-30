@@ -1,11 +1,10 @@
-import React from 'react';
-import { Volume2, VolumeX, Play, Lock, ShoppingBag, MapPin, User, Target, Trophy, Medal, Swords, Globe, Clock, Gift, Infinity as InfinityIcon, Crown, Gauge } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Volume2, VolumeX, Play, Lock, ShoppingBag, Target, Menu as MenuIcon, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
 import { soundEngine } from '../game/audio';
-import { LEVELS, REGIONS, MapRegionId, isRegionUnlocked } from '../game/levels';
-import { loadUserProfile } from '../game/profile';
-import { loadAchievements, getAchievementStats } from '../game/achievements';
-import { getGlobalEventWindow, loadGlobalEventState, NEON_CRAFT_SKINS } from '../game/globalEvents';
+import { LEVELS, REGIONS } from '../game/levels';
 import { PerformanceMode } from '../game/rules';
+import type { RenderDimensionMode } from '../game/engine';
+import { MenuModal } from './MenuModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
@@ -33,6 +32,9 @@ interface TitleScreenProps {
   diamonds?: number;
   performanceMode?: PerformanceMode;
   onCyclePerformanceMode?: () => void;
+  renderDimension?: RenderDimensionMode;
+  onChangeRenderDimension?: (mode: RenderDimensionMode) => void;
+  onPlay3DVersion?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -60,23 +62,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   diamonds = 0,
   performanceMode = 'auto',
   onCyclePerformanceMode,
+  renderDimension = '2d',
+  onChangeRenderDimension,
+  onPlay3DVersion,
 }) => {
-  const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
-  const [selectedLevel, setSelectedLevel] = React.useState(1);
-  const [activeRegionTab, setActiveRegionTab] = React.useState<MapRegionId>('dhaka');
-  const [eventWindow, setEventWindow] = React.useState(() => getGlobalEventWindow());
-  const [eventState, setEventState] = React.useState(() => loadGlobalEventState());
-  const userProfile = React.useMemo(() => loadUserProfile(), []);
-  const achStats = React.useMemo(() => getAchievementStats(loadAchievements()), []);
-
-  React.useEffect(() => {
-    const id = window.setInterval(() => {
-      const now = Date.now();
-      setEventWindow(getGlobalEventWindow(now));
-      setEventState(loadGlobalEventState(now));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  const [isMuted, setIsMuted] = useState(soundEngine.getMuted());
+  const [selectedLevel, setSelectedLevel] = useState(1);
+  const [currentPage, setCurrentPage] = useState(1); // 10 levels per page (10 pages total for 100 levels)
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const handleToggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -85,422 +78,428 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   };
 
   const selectedDef = LEVELS[selectedLevel - 1] || LEVELS[0];
-  const activeRegionDef = REGIONS[activeRegionTab];
-  const regionLevels = React.useMemo(
-    () => LEVELS.filter((l) => l.region === activeRegionTab),
-    [activeRegionTab]
-  );
+  const totalPages = 10; // 100 levels / 10 levels per page
+
+  // Compute 10 winding nodes for the current page + smooth cubic Bezier conduit path
+  const pageNodes = useMemo(() => {
+    const startLvl = (currentPage - 1) * 10 + 1;
+    const endLvl = Math.min(100, currentPage * 10);
+    const nodes: Array<{ level: number; topNum: number; leftNum: number; top: string; left: string }> = [];
+
+    const count = endLvl - startLvl + 1;
+    for (let i = 0; i < count; i++) {
+      const lvlNum = startLvl + i;
+      const progress = count === 1 ? 0.5 : i / (count - 1); // 0 to 1 across the 10 items
+      // Winding snake layout inside full-screen map (76% bottom up to 32% top, clearing title + HUD & bottom deploy bar)
+      const topNum = 76 - progress * 44;
+      const leftNum = 50 + 28 * Math.sin(i * 0.95); // Smooth winding curve across 22% to 78%
+      nodes.push({
+        level: lvlNum,
+        topNum,
+        leftNum,
+        top: `${topNum.toFixed(1)}%`,
+        left: `${leftNum.toFixed(1)}%`,
+      });
+    }
+    return nodes;
+  }, [currentPage]);
+
+  const smoothConduitPath = useMemo(() => {
+    if (pageNodes.length < 2) return '';
+    let d = `M ${pageNodes[0].leftNum.toFixed(1)} ${pageNodes[0].topNum.toFixed(1)}`;
+    for (let i = 0; i < pageNodes.length - 1; i++) {
+      const curr = pageNodes[i];
+      const next = pageNodes[i + 1];
+      const midY = ((curr.topNum + next.topNum) / 2).toFixed(1);
+      d += ` C ${curr.leftNum.toFixed(1)} ${midY}, ${next.leftNum.toFixed(1)} ${midY}, ${next.leftNum.toFixed(1)} ${next.topNum.toFixed(1)}`;
+    }
+    return d;
+  }, [pageNodes]);
 
   return (
-    <div className="absolute inset-0 z-30 pointer-events-auto sm:pointer-events-none overflow-y-auto flex flex-col justify-start sm:justify-between gap-4 p-3 sm:p-8 select-none">
-      {/* Top Bar: Nav Tabs (Home / Maps / Store / Daily Missions / Supply Crate / 48H Event / Leaderboard / Profile), Coin & Diamond Wallet, and Audio */}
-      <div className="w-full flex flex-wrap justify-between items-center gap-2.5">
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
-          <div className="px-3 py-1.5 rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400 font-bold text-[11px] uppercase tracking-wider shadow-[0_0_12px_rgba(0,243,255,0.3)] flex items-center gap-1.5">
-            <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-            <span>HOME</span>
-          </div>
-
+    <div className="absolute inset-0 z-30 pointer-events-auto overflow-hidden flex flex-col justify-between select-none bg-[#05060a]">
+      {/* Top Header: MENU, DAILY MISSION, STORE, Wallet & Audio */}
+      <div className="relative z-40 w-full flex flex-wrap justify-between items-center gap-1.5 sm:gap-2 p-2.5 sm:p-5 bg-gradient-to-b from-[#05060a]/88 via-[#05060a]/50 to-transparent pointer-events-none [&>*]:pointer-events-auto">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {/* Menu Button */}
           <button
-            onClick={onOpenMap}
-            className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-cyan-300 border border-slate-700 hover:border-cyan-400/60 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,243,255,0.15)]"
+            onClick={() => setIsMenuOpen(true)}
+            className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400 font-black text-[11px] sm:text-xs uppercase tracking-wider shadow-[0_0_15px_rgba(0,243,255,0.35)] flex items-center gap-1.5 sm:gap-2 transition-all cursor-pointer"
           >
-            <MapPin className="w-3.5 h-3.5 text-cyan-400" />
-            <span>MAPS ({LEVELS.length})</span>
+            <MenuIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
+            <span>MENU</span>
           </button>
 
-          <button
-            onClick={onOpenStore}
-            className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-700 hover:border-amber-400/60 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_10px_rgba(255,180,0,0.15)]"
-          >
-            <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
-            <span>STORE</span>
-          </button>
-
+          {/* Daily Missions Button */}
           {onOpenDailyMissions && (
             <button
               onClick={onOpenDailyMissions}
-              className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-700 hover:border-amber-400/60 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_10px_rgba(255,180,0,0.15)]"
+              className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-400 font-bold text-[11px] sm:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2 shadow-[0_0_12px_rgba(255,180,0,0.2)]"
             >
-              <Target className="w-3.5 h-3.5 text-amber-400" />
-              <span>DAILY MISSIONS</span>
+              <Target className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+              <span>DAILY MISSION</span>
               {unclaimedMissionsCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] animate-pulse">
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] animate-pulse">
                   {unclaimedMissionsCount}
                 </span>
               )}
             </button>
           )}
 
-          {onOpenSupplyCrates && (
-            <button
-              type="button"
-              data-testid="nav-supply-crate-btn"
-              onClick={onOpenSupplyCrates}
-              className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-300 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_12px_rgba(251,191,36,0.2)]"
-            >
-              <Gift className="w-3.5 h-3.5 text-amber-400" />
-              <span>SUPPLY CRATE</span>
-              {freeSupplyKeysCount > 0 && (
-                <span className="px-1.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px]">
-                  {freeSupplyKeysCount} FREE
-                </span>
-              )}
-            </button>
-          )}
-
-          {onOpenGlobalEvents && (
-            <button
-              data-testid="nav-global-event-btn"
-              onClick={onOpenGlobalEvents}
-              className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-cyan-300 hover:text-white border border-cyan-500/50 hover:border-cyan-300 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_12px_rgba(0,255,213,0.2)]"
-            >
-              <span>{eventWindow.eventDef.badgeIcon}</span>
-              <span>48H EVENT</span>
-              <span className="font-mono text-[10px] text-slate-300 tabular-nums">
-                {eventWindow.formattedCountdown}
-              </span>
-              {unclaimedEventsCount > 0 && (
-                <span className="px-1.5 rounded-full bg-emerald-400 text-slate-950 font-black text-[10px]">
-                  {unclaimedEventsCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {onOpenLeaderboard && (
-            <button
-              onClick={onOpenLeaderboard}
-              className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-700 hover:border-amber-400/60 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_10px_rgba(255,180,0,0.15)]"
-            >
-              <Trophy className="w-3.5 h-3.5 text-amber-400" />
-              <span>LEADERBOARD</span>
-            </button>
-          )}
-
+          {/* Store Button */}
           <button
-            onClick={onOpenAchievements || onOpenProfile}
-            className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-yellow-300 border border-slate-700 hover:border-yellow-400/60 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_10px_rgba(255,215,0,0.15)]"
+            onClick={onOpenStore}
+            className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-400 font-bold text-[11px] sm:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2 shadow-[0_0_12px_rgba(255,180,0,0.2)]"
           >
-            <Medal className="w-3.5 h-3.5 text-yellow-400" />
-            <span>MEDALS ({achStats.unlockedCount}/{achStats.totalCount})</span>
+            <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+            <span>STORE</span>
           </button>
 
+          {/* Maps Button */}
           <button
-            onClick={onOpenProfile}
-            className="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-emerald-300 border border-slate-700 hover:border-emerald-400/60 font-bold text-[11px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,255,136,0.15)]"
+            onClick={onOpenMap}
+            className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 font-bold text-[11px] sm:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5"
           >
-            <User className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{userProfile.callsign}</span>
+            <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400" />
+            <span>ALL MAPS ({LEVELS.length})</span>
           </button>
         </div>
 
-        {/* Right: Coins balance, Diamond balance & Audio */}
-        <div className="flex items-center gap-2 pointer-events-auto flex-wrap">
+        {/* Right: Wallet (Coins & Diamonds), PWA, Audio */}
+        <div className="flex items-center gap-2 flex-wrap">
           <div
             onClick={onOpenStore}
-            className="flex items-center gap-2 px-3 py-1 bg-slate-900/90 border border-amber-500/40 hover:border-amber-400 rounded-lg cursor-pointer transition-all shadow-[0_0_10px_rgba(255,180,0,0.2)]"
-            title="Click to visit Weapon Store"
+            className="flex items-center gap-2 px-3 py-1.5 bg-slate-900/95 border border-amber-500/50 rounded-xl cursor-pointer shadow-[0_0_12px_rgba(255,180,0,0.25)]"
           >
-            <span className="text-base">🪙</span>
+            <span className="text-sm">🪙</span>
             <div className="flex flex-col text-left">
-              <span className="text-[9px] text-amber-300 font-bold tracking-wider uppercase font-mono">COINS</span>
+              <span className="text-[8px] text-amber-300 font-bold tracking-wider uppercase font-mono">COINS</span>
               <span className="text-xs font-bold font-mono-numbers text-amber-400">{coins.toLocaleString()}</span>
             </div>
           </div>
 
           <div
             onClick={onOpenStore}
-            className="flex items-center gap-2 px-3 py-1 bg-slate-900/90 border border-cyan-500/40 hover:border-cyan-400 rounded-lg cursor-pointer transition-all shadow-[0_0_10px_rgba(0,243,255,0.25)]"
-            title="Cyber Diamonds (obtained strictly from Daily Missions)"
+            className="flex items-center gap-2 px-3 py-1.5 bg-slate-900/95 border border-cyan-500/50 rounded-xl cursor-pointer shadow-[0_0_12px_rgba(0,243,255,0.25)]"
           >
-            <span className="text-base">💎</span>
+            <span className="text-sm">💎</span>
             <div className="flex flex-col text-left">
-              <span className="text-[9px] text-cyan-300 font-bold tracking-wider uppercase font-mono">DIAMONDS</span>
+              <span className="text-[8px] text-cyan-300 font-bold tracking-wider uppercase font-mono">DIAMONDS</span>
               <span className="text-xs font-black font-mono-numbers text-cyan-300">{diamonds.toLocaleString()}</span>
             </div>
           </div>
-
-          {onCyclePerformanceMode && (
-            <button
-              type="button"
-              data-testid="title-performance-toggle"
-              onClick={onCyclePerformanceMode}
-              className={`px-2.5 py-1.5 rounded-lg border font-bold text-[10px] uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 ${
-                performanceMode === 'mobile_turbo'
-                  ? 'bg-emerald-950/90 text-emerald-300 border-emerald-400/70 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
-                  : performanceMode === 'high'
-                  ? 'bg-fuchsia-950/90 text-fuchsia-300 border-fuchsia-400/60'
-                  : 'bg-slate-900/90 text-cyan-300 border-cyan-500/40 hover:border-cyan-400'
-              }`}
-              title="Switch Phone / FPS Mode (AUTO / TURBO / HIGH)"
-            >
-              <Gauge className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {performanceMode === 'mobile_turbo'
-                  ? 'FPS: TURBO'
-                  : performanceMode === 'high'
-                  ? 'FPS: HIGH'
-                  : 'FPS: AUTO'}
-              </span>
-            </button>
-          )}
 
           <PWAInstallButton variant="compact" label="DOWNLOAD" />
 
           <button
             onClick={handleToggleMute}
-            className="p-2 rounded-lg bg-slate-900/90 text-cyan-400 border border-cyan-500/30 hover:border-cyan-400 transition-colors focus:outline-none cursor-pointer"
-            title={isMuted ? 'Unmute Audio (M)' : 'Mute Audio (M)'}
-            aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-            tabIndex={-1}
+            className="p-2.5 rounded-xl bg-slate-900/95 text-cyan-400 border border-cyan-500/40 hover:border-cyan-400 transition-colors cursor-pointer"
+            title={isMuted ? 'Unmute' : 'Mute'}
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
-      {/* Center Left Hero Lockup */}
-      <div className="max-w-xl sm:my-auto pt-1 sm:pt-0">
-        {/* Title Lockup */}
-        <div className="mb-2 sm:mb-3">
-          <svg className="w-full max-w-[260px] sm:max-w-[420px] h-auto drop-shadow-[0_0_15px_rgba(0,243,255,0.4)]" viewBox="0 0 460 90" fill="none">
-            <path d="M 0 0 L 25 0 L 15 90 L 0 90 Z" fill="#00f3ff" opacity="0.8" />
-            <path d="M 20 15 L 430 15 L 440 25 L 430 75 L 30 75 Z" fill="#0a1220" stroke="#00f3ff" strokeWidth="2" />
-            <text x="45" y="58" fill="#ffffff" fontFamily="system-ui, -apple-system, sans-serif" fontWeight="800" fontSize="36" letterSpacing="4">
-              NABIL-BOT
-            </text>
-            <text x="270" y="72" fill="#ff0077" fontFamily="ui-monospace, monospace" fontWeight="700" fontSize="12" letterSpacing="2">
+      {/* Centerpiece: Full-Screen Cyber Circuit Background with Paged Winding Path (10 levels per page) */}
+      <div className="absolute inset-0 w-full h-full z-10 flex flex-col items-center">
+        {/* Stylish NaBil-BOT Title + Episode Switcher Stack */}
+        <div className="absolute top-[128px] sm:top-[62px] z-40 flex flex-col items-center gap-1.5 sm:gap-2 w-[92%] max-w-md pointer-events-none">
+          <div className="flex flex-col items-center text-center select-none drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)]">
+            <h1 className="text-3xl sm:text-5xl font-black italic tracking-[0.08em] leading-none bg-gradient-to-r from-cyan-300 via-white to-fuchsia-400 bg-clip-text text-transparent drop-shadow-[0_0_24px_rgba(0,243,255,0.85)]">
+              NaBil-BOT
+            </h1>
+            <div className="mt-1 h-[2px] w-32 sm:w-44 bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_12px_rgba(0,243,255,0.9)]" />
+            <span className="mt-0.5 text-[9px] sm:text-[11px] font-mono font-bold tracking-[0.38em] text-cyan-300/95 uppercase">
               CYBER PROTOCOL
-            </text>
-            <line x1="45" y1="64" x2="240" y2="64" stroke="#00f3ff" strokeWidth="1.5" />
-          </svg>
-        </div>
-
-        <p className="hidden sm:block text-xs sm:text-sm text-slate-300 mb-3 font-mono max-w-xl leading-relaxed">
-          Command NaBil-BOT across {LEVELS.length} cyber sectors in {Object.keys(REGIONS).length} regional battlegrounds: <strong className="text-cyan-300">Dhaka</strong> (1-7), <strong className="text-emerald-300">Rajshahi</strong> (8-14), <strong className="text-amber-300">Chattogram</strong> (15-21), <strong className="text-purple-300">Sylhet</strong> (22-28), <strong className="text-teal-300">Sundarbans</strong> (29-34), <strong className="text-pink-300">Cox&apos;s Orbit</strong> (35-40), <strong className="text-sky-300">Kuakata Abyss</strong> (41-50), <strong className="text-amber-400">Singularity</strong> (51-60), <strong className="text-cyan-300">Barishal Nebula</strong> (61-70), <strong className="text-blue-300">Rangpur Cryo</strong> (71-80), <strong className="text-orange-300">Khulna Core</strong> (81-90), &amp; <strong className="text-rose-300">Eternity Throne</strong> (91-100).
-        </p>
-
-        {/* Region-Tabbed Level Selector (100 Levels / 12 Regions) */}
-        <div className="mb-4">
-          <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1.5 flex items-center justify-between max-w-xl">
-            <div className="flex items-center gap-1.5">
-              <span>SELECT MISSION SECTOR:</span>
-              <span className="text-cyan-400 font-mono-numbers">LEVEL {selectedLevel}/{LEVELS.length}</span>
-            </div>
-            <span className="text-[10px] font-bold" style={{ color: activeRegionDef.primaryColor }}>
-              {activeRegionDef.name} ({activeRegionDef.startLevel}-{activeRegionDef.endLevel})
             </span>
           </div>
 
-          {/* Compact Region Tabs (12 Regions) */}
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-w-xl mb-2">
-            {(Object.keys(REGIONS) as MapRegionId[]).map((rId, idx) => {
-              const reg = REGIONS[rId];
-              const regionUnlocked = isRegionUnlocked(rId, highestLevelUnlocked);
-              const isTabActive = activeRegionTab === rId;
-              return (
-                <button
-                  key={rId}
-                  type="button"
-                  onClick={() => setActiveRegionTab(rId)}
-                  className={`pointer-events-auto px-2 py-1 rounded text-[10px] font-bold font-mono tracking-wider flex items-center justify-center gap-1 whitespace-nowrap transition-all cursor-pointer ${
-                    isTabActive
-                      ? 'bg-slate-800 border text-white'
-                      : regionUnlocked
-                      ? 'bg-slate-900/75 border border-slate-800 text-slate-300 hover:border-slate-600'
-                      : 'bg-slate-950/70 border border-slate-900 text-slate-500 hover:border-slate-700'
-                  }`}
-                  style={isTabActive ? { borderColor: reg.primaryColor, color: reg.primaryColor } : {}}
-                  title={`${reg.name} (Sectors ${reg.startLevel}-${reg.endLevel})`}
-                >
-                  {!regionUnlocked && <Lock className="w-2.5 h-2.5 opacity-70 shrink-0" />}
-                  <span>R{idx + 1} · {reg.startLevel}-{reg.endLevel}</span>
-                </button>
-              );
-            })}
-          </div>
+          <div className="bg-[#071318]/92 border-2 border-cyan-400 px-4 py-1.5 sm:px-5 sm:py-2 rounded-2xl shadow-[0_0_35px_rgba(0,243,255,0.65)] flex items-center justify-between gap-4 backdrop-blur-md w-full pointer-events-auto">
+            <button
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="p-1 rounded-lg bg-slate-900 text-cyan-300 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed border border-cyan-500/40 cursor-pointer"
+              title="Previous Page (Levels)"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
 
-          <div className="flex flex-wrap items-center gap-1 max-w-lg">
-            {regionLevels.map((lvl) => {
-              const isUnlocked = lvl.level <= highestLevelUnlocked;
-              const isSelected = lvl.level === selectedLevel;
-              return (
-                <button
-                  key={lvl.level}
-                  disabled={!isUnlocked}
-                  onClick={() => setSelectedLevel(lvl.level)}
-                  className={`pointer-events-auto px-2 py-1 rounded text-xs font-bold tracking-wider font-mono-numbers flex items-center gap-0.5 transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-slate-800 border-2 shadow-[0_0_12px_rgba(0,243,255,0.4)]'
-                      : isUnlocked
-                      ? 'bg-slate-900/80 border border-slate-700 hover:border-slate-500 text-slate-300'
-                      : 'bg-slate-950/60 border border-slate-800/80 text-slate-600 cursor-not-allowed'
-                  }`}
-                  style={isSelected ? { borderColor: lvl.primaryColor, color: lvl.primaryColor } : {}}
-                  title={isUnlocked ? `Select ${lvl.name}` : `Unlock Level ${lvl.level} by beating Level ${lvl.level - 1}`}
-                >
-                  {!isUnlocked && <Lock className="w-2.5 h-2.5" />}
-                  <span>LVL {lvl.level}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-2 text-[11px] font-mono flex items-center gap-2">
-            <span className="text-slate-400">SECTOR:</span>
-            <span className="font-bold tracking-wider" style={{ color: selectedDef.primaryColor }}>
-              {selectedDef.name} ({selectedDef.difficultyLabel})
-            </span>
-          </div>
-        </div>
-
-        {bestScore > 0 && (
-          <div className="mb-3 inline-flex items-center gap-3 px-3.5 py-1 bg-slate-900/90 border border-cyan-500/20 rounded">
-            <span className="text-[10px] uppercase tracking-wider text-slate-400">BEST RECORD:</span>
-            <span className="text-xs font-bold text-amber-400 font-mono-numbers">{bestScore.toLocaleString()} PTS</span>
-          </div>
-        )}
-
-        {/* Active 48h Global Event Spotlight Banner */}
-        {onOpenGlobalEvents && (
-          <button
-            type="button"
-            data-testid="title-global-event-banner"
-            onClick={onOpenGlobalEvents}
-            className="pointer-events-auto mb-3 w-full max-w-xl text-left px-3.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800/95 border border-cyan-400/45 hover:border-cyan-300 flex items-center justify-between gap-3 transition-all cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-lg shrink-0">{eventWindow.eventDef.badgeIcon}</span>
-              <div className="min-w-0">
-                <div className="text-xs font-black text-white truncate">
-                  {eventWindow.eventDef.title} · Reward: {NEON_CRAFT_SKINS[eventWindow.eventDef.rewardCraftId].name}
-                </div>
-                <div className="text-[11px] font-mono text-slate-300 flex items-center gap-2 tabular-nums">
-                  <span>
-                    Objectives {eventState.objectives.filter((o) => o.isCompleted).length}/{eventState.objectives.length}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 text-cyan-300">
-                    <Clock className="w-3 h-3" />
-                    {eventWindow.formattedCountdown} left
-                  </span>
-                </div>
+            <div className="text-center">
+              <div className="text-xs font-black text-white tracking-wider font-mono">
+                EPISODE PAGE {currentPage} / {totalPages}
+              </div>
+              <div className="text-[10px] text-cyan-300 font-mono">
+                LEVELS {(currentPage - 1) * 10 + 1} - {Math.min(100, currentPage * 10)}
               </div>
             </div>
-            <span className="px-2.5 py-1 rounded bg-cyan-400/15 border border-cyan-400/50 text-cyan-200 text-[10px] font-black uppercase tracking-wider shrink-0">
-              View Event
-            </span>
-          </button>
-        )}
 
-        {/* Primary CTA buttons */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          <button
-            data-start="true"
-            onClick={() => onStart(selectedLevel)}
-            className="pointer-events-auto inline-flex items-center gap-2 px-6 py-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs sm:text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(0,243,255,0.4)] hover:shadow-[0_0_30px_rgba(0,243,255,0.7)] transition-all cursor-pointer transform hover:-translate-y-0.5"
+            <button
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              className="p-1 rounded-lg bg-slate-900 text-cyan-300 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed border border-cyan-500/40 cursor-pointer"
+              title="Next Page (Levels)"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Full-Screen Circuit Image Container with 10 Levels per Page */}
+        <div
+          className="absolute inset-0 w-full h-full overflow-hidden bg-slate-950 flex items-center justify-center"
+          style={{
+            backgroundImage: 'url(/assets/aistudio/image_7f90b82_5dbd7a2c.jpg)',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          }}
+        >
+          {/* Semi-transparent dark overlay */}
+          <div className="absolute inset-0 bg-slate-950/30 z-0 pointer-events-none" />
+
+          {/* Glowing Smooth Neon Conduit Path connecting the 10 episode nodes */}
+          <svg
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full pointer-events-none z-10"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
           >
-            <Play className="w-4 h-4 fill-slate-950" />
-            <span>DEPLOY TO LEVEL {selectedLevel}</span>
-          </button>
+            <path
+              fill="none"
+              stroke="rgba(217, 70, 239, 0.42)"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              d={smoothConduitPath}
+            />
+            <path
+              fill="none"
+              stroke="rgba(250, 232, 255, 0.72)"
+              strokeWidth="0.5"
+              strokeLinecap="round"
+              d={smoothConduitPath}
+            />
+          </svg>
 
-          {onStartEndless && (
-            <button
-              type="button"
-              data-testid="start-endless-btn"
-              onClick={onStartEndless}
-              className="pointer-events-auto inline-flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-fuchsia-500 to-purple-600 hover:from-fuchsia-400 hover:to-purple-500 text-white font-bold text-xs sm:text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(217,70,239,0.45)] transition-all cursor-pointer transform hover:-translate-y-0.5"
-            >
-              <InfinityIcon className="w-4 h-4" />
-              <span>
-                ENDLESS OVERDRIVE{endlessBestWave > 0 ? ` · BEST W${endlessBestWave}` : ''}
-              </span>
-            </button>
-          )}
+          {/* Machined Metallic 4-Segment Neon Ring Level Buttons matching reference image */}
+          {pageNodes.map((node) => {
+            const lvlNum = node.level;
+            const isUnlocked = lvlNum <= highestLevelUnlocked;
+            const isSelected = lvlNum === selectedLevel;
+            const gradId = `bezel-${lvlNum}`;
+            const hubId = `hub-${lvlNum}`;
+            // Keep the iconic vivid pink/magenta glowing 4-segment arc from the reference pic on unlocked/selected nodes
+            const arcGlowColor = isUnlocked ? '#ec48ff' : '#6f428c';
+            const arcCoreColor = isUnlocked ? '#fff2ff' : '#9c6eb8';
 
-          {onStartBossRush && (
-            <button
-              type="button"
-              data-testid="start-boss-rush-btn"
-              onClick={onStartBossRush}
-              className="pointer-events-auto inline-flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-xs sm:text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(245,158,11,0.45)] transition-all cursor-pointer transform hover:-translate-y-0.5"
-            >
-              <Crown className="w-4 h-4" />
-              <span>
-                BOSS RUSH{bossRushBestStage > 0 ? ` · S${bossRushBestStage}/6` : ' (6 TITANS)'}
-              </span>
-            </button>
-          )}
+            return (
+              <button
+                key={lvlNum}
+                disabled={!isUnlocked}
+                onClick={() => setSelectedLevel(lvlNum)}
+                style={{ top: node.top, left: node.left }}
+                className={`group absolute -translate-x-1/2 -translate-y-1/2 w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full flex items-center justify-center transition-all cursor-pointer z-30 focus:outline-none ${
+                  isSelected
+                    ? 'scale-115 z-40 drop-shadow-[0_0_24px_rgba(236,72,255,0.95)]'
+                    : isUnlocked
+                    ? 'hover:scale-110 drop-shadow-[0_0_16px_rgba(236,72,255,0.8)]'
+                    : 'cursor-not-allowed opacity-90 drop-shadow-[0_6px_12px_rgba(0,0,0,0.9)]'
+                }`}
+                title={isUnlocked ? `Select Level ${lvlNum}` : `Locked (Beat Level ${lvlNum - 1})`}
+                aria-label={isUnlocked ? `Level ${lvlNum}` : `Level ${lvlNum} Locked`}
+              >
+                {/* Crisp outer selection pulse ring so selected level stands out without losing the pink hardware ring */}
+                {isSelected && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -inset-1.5 rounded-full border-2 border-cyan-300/90 shadow-[0_0_18px_rgba(0,243,255,0.85)] animate-pulse pointer-events-none"
+                  />
+                )}
 
-          {onOpenCyberDuel && (
-            <button
-              type="button"
-              onClick={onOpenCyberDuel}
-              className="pointer-events-auto inline-flex items-center gap-2 px-5 py-3 bg-pink-500 hover:bg-pink-400 text-white font-bold text-xs sm:text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(255,0,119,0.45)] transition-all cursor-pointer transform hover:-translate-y-0.5"
-            >
-              <Swords className="w-4 h-4" />
-              <span>2-Min Cyber Duel (1v1)</span>
-            </button>
-          )}
+                {/* Detailed Machined Bezel + 4-Segment Neon Arc SVG */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 100 100"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                >
+                  <defs>
+                    <linearGradient id={gradId} x1="18%" y1="12%" x2="84%" y2="88%">
+                      <stop offset="0%" stopColor="#9c80ad" />
+                      <stop offset="48%" stopColor="#4f3961" />
+                      <stop offset="100%" stopColor="#231530" />
+                    </linearGradient>
+                    <radialGradient id={hubId} cx="42%" cy="38%" r="60%">
+                      <stop offset="0%" stopColor="#45285b" />
+                      <stop offset="100%" stopColor="#1b0c29" />
+                    </radialGradient>
+                  </defs>
 
-          {onOpenOnlineDuel && (
-            <button
-              type="button"
-              data-testid="open-online-pvp-btn"
-              onClick={onOpenOnlineDuel}
-              className="pointer-events-auto inline-flex items-center gap-2 px-5 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm tracking-wider uppercase rounded shadow-[0_0_20px_rgba(16,185,129,0.45)] transition-all cursor-pointer transform hover:-translate-y-0.5"
-            >
-              <Globe className="w-4 h-4" />
-              <span>Online PvP (Solo / Team)</span>
-            </button>
-          )}
+                  {/* Outer dark bevel */}
+                  <circle cx="50" cy="50" r="48.5" fill="#0d0614" />
+                  {/* Brushed metallic purple-steel bezel */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="46"
+                    fill={`url(#${gradId})`}
+                    stroke="#b894cf"
+                    strokeOpacity={isUnlocked ? 0.6 : 0.35}
+                    strokeWidth="1.3"
+                  />
 
-          <button
-            onClick={onOpenMap}
-            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-3 bg-slate-900 hover:bg-slate-800 text-cyan-400 border border-cyan-500/50 hover:border-cyan-400 font-bold text-xs tracking-wider uppercase rounded shadow-[0_0_15px_rgba(0,243,255,0.2)] transition-all cursor-pointer"
-          >
-            <MapPin className="w-4 h-4" />
-            <span>MAPS ({LEVELS.length})</span>
-          </button>
+                  {/* Machined perimeter bolt / rivet recesses matching Screenshot_2026-11-29_110512_c65d7524.png */}
+                  {[0, 50, 92, 145, 258, 312].map((deg) => {
+                    const rad = ((deg - 90) * Math.PI) / 180;
+                    const rx = 50 + 40.5 * Math.cos(rad);
+                    const ry = 50 + 40.5 * Math.sin(rad);
+                    return (
+                      <g key={deg} transform={`translate(${rx.toFixed(1)}, ${ry.toFixed(1)}) rotate(${deg})`}>
+                        <rect
+                          x="-3.6"
+                          y="-1.9"
+                          width="7.2"
+                          height="3.8"
+                          rx="1.8"
+                          fill="#180d22"
+                          stroke="#b894cf"
+                          strokeOpacity="0.4"
+                          strokeWidth="0.6"
+                        />
+                        <circle cx="-1.4" cy="0" r="0.85" fill="#7c5d94" />
+                        <circle cx="1.4" cy="0" r="0.85" fill="#7c5d94" />
+                      </g>
+                    );
+                  })}
 
-          <button
-            onClick={onOpenStore}
-            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-3 bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/50 hover:border-amber-400 font-bold text-xs tracking-wider uppercase rounded shadow-[0_0_15px_rgba(255,180,0,0.2)] transition-all cursor-pointer"
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>STORE</span>
-          </button>
+                  {/* Inner metallic separator ring */}
+                  <circle cx="50" cy="50" r="35" fill="#170726" stroke="#090310" strokeWidth="2.2" />
 
-          {onOpenLeaderboard && (
-            <button
-              onClick={onOpenLeaderboard}
-              className="pointer-events-auto inline-flex items-center gap-2 px-4 py-3 bg-slate-900 hover:bg-slate-800 text-amber-400 border border-amber-500/50 hover:border-amber-400 font-bold text-xs tracking-wider uppercase rounded shadow-[0_0_15px_rgba(255,180,0,0.2)] transition-all cursor-pointer"
-            >
-              <Trophy className="w-4 h-4" />
-              <span>LEADERBOARD</span>
-            </button>
-          )}
+                  {/* Ambient inner magenta glow ring */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="27.8"
+                    fill="none"
+                    stroke={arcGlowColor}
+                    strokeOpacity={isUnlocked ? 0.52 : 0.18}
+                    strokeWidth="10.5"
+                  />
 
-          <button
-            onClick={onOpenProfile}
-            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-3 bg-slate-900 hover:bg-slate-800 text-emerald-400 border border-emerald-500/50 hover:border-emerald-400 font-bold text-xs tracking-wider uppercase rounded shadow-[0_0_15px_rgba(0,255,136,0.2)] transition-all cursor-pointer"
-          >
-            <User className="w-4 h-4" />
-            <span>PROFILE</span>
-          </button>
+                  {/* 4 Segmented Glowing Neon Arcs (Top-Right, Bottom-Right, Bottom-Left, Top-Left) */}
+                  {[
+                    'M 55 22.2 A 28.2 28.2 0 0 1 77.8 45',
+                    'M 77.8 55 A 28.2 28.2 0 0 1 55 77.8',
+                    'M 45 77.8 A 28.2 28.2 0 0 1 22.2 55',
+                    'M 22.2 45 A 28.2 28.2 0 0 1 45 22.2',
+                  ].map((d, idx) => (
+                    <g key={idx}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={arcGlowColor}
+                        strokeWidth="6.4"
+                        strokeLinecap="butt"
+                        strokeOpacity={isUnlocked ? 0.95 : 0.42}
+                      />
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke={arcCoreColor}
+                        strokeWidth="3"
+                        strokeLinecap="butt"
+                        strokeOpacity={isUnlocked ? 1 : 0.35}
+                      />
+                    </g>
+                  ))}
 
-          <PWAInstallButton variant="primary" label="DOWNLOAD APP" />
+                  {/* Center metallic hub disc */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="20.5"
+                    fill={`url(#${hubId})`}
+                    stroke={isUnlocked ? '#f0abfc' : '#583b70'}
+                    strokeOpacity={isUnlocked ? 0.75 : 0.45}
+                    strokeWidth="1.5"
+                  />
+                </svg>
+
+                {/* Center Hub Label */}
+                {!isUnlocked ? (
+                  <div className="relative z-10 flex flex-col items-center justify-center leading-none">
+                    <Lock className="w-3 h-3 text-fuchsia-200/75 mb-0.5" />
+                    <span className="text-[10px] font-black font-mono-numbers text-fuchsia-200/80">
+                      {lvlNum}
+                    </span>
+                  </div>
+                ) : (
+                  <span
+                    className={`relative z-10 font-black font-mono-numbers tracking-tight leading-none ${
+                      lvlNum >= 100 ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                    } text-white drop-shadow-[0_0_10px_rgba(240,171,252,1)]`}
+                  >
+                    {lvlNum}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Flat Single-Line Control Hints at bottom */}
-      <div className="w-full text-center">
-        <p className="text-xs sm:text-sm text-slate-400 tracking-wider font-mono-numbers">
-          WASD Move · Click / Space Fire · Shift Dash · E Finisher (20-Hit) · 1-9, 0 Weapon · Esc Pause
-        </p>
+      {/* Bottom Sticky Deploy Action & Info Bar */}
+      <div className="relative z-40 w-full px-3 pb-1 sm:pb-1.5 flex flex-col items-center gap-1 pointer-events-none">
+        <div className="w-full max-w-xl bg-[#071318]/92 backdrop-blur-md border-2 border-cyan-500/50 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-[0_0_30px_rgba(0,243,255,0.3)] flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 pointer-events-auto">
+          <div className="text-left min-w-0">
+            <div className="text-[10px] text-cyan-400 uppercase font-bold tracking-wider font-mono">SELECTED SECTOR:</div>
+            <div className="text-sm sm:text-base font-black text-white truncate font-mono">
+              LEVEL {selectedDef.level} · {selectedDef.name}
+            </div>
+            <div className="text-[11px] text-slate-300 font-mono">
+              {selectedDef.difficultyLabel}
+              {bestScore > 0 && (
+                <span className="ml-2 text-amber-400 font-bold font-mono-numbers">
+                  · BEST: {bestScore.toLocaleString()} PTS
+                </span>
+              )}
+            </div>
+          </div>
+
+          <button
+            onClick={() => onStart(selectedLevel)}
+            className="w-full sm:w-auto px-6 py-2.5 sm:py-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs sm:text-sm tracking-widest uppercase rounded-xl shadow-[0_0_25px_rgba(0,243,255,0.6)] transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 animate-pulse"
+          >
+            <Play className="w-4 h-4 fill-slate-950" />
+            <span>
+              DEPLOY TO LEVEL {selectedLevel}
+              {renderDimension === '3d' ? ' (3D)' : ''}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {/* Menu Modal Drawer */}
+      <MenuModal
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+        onOpenLeaderboard={onOpenLeaderboard}
+        onOpenAchievements={onOpenAchievements}
+        onOpenProfile={onOpenProfile}
+        onOpenSupplyCrates={onOpenSupplyCrates}
+        onOpenGlobalEvents={onOpenGlobalEvents}
+        onStartEndless={onStartEndless}
+        onStartBossRush={onStartBossRush}
+        onOpenCyberDuel={onOpenCyberDuel}
+        onOpenOnlineDuel={onOpenOnlineDuel}
+        unclaimedEventsCount={unclaimedEventsCount}
+        freeSupplyKeysCount={freeSupplyKeysCount}
+        endlessBestWave={endlessBestWave}
+        bossRushBestStage={bossRushBestStage}
+        performanceMode={performanceMode}
+        onCyclePerformanceMode={onCyclePerformanceMode}
+        renderDimension={renderDimension}
+        onChangeRenderDimension={onChangeRenderDimension}
+        onPlay3DVersion={onPlay3DVersion}
+      />
     </div>
   );
 };

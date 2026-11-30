@@ -1,6 +1,7 @@
 import React from 'react';
-import { Volume2, VolumeX, Pause, Zap, Shield, Cpu, Flame, Award, CloudLightning, Wind, Activity, Radar, Gamepad2, Target, Gauge, Maximize2, Minimize2 } from 'lucide-react';
+import { Volume2, VolumeX, Pause, Zap, Shield, Cpu, Flame, Award, CloudLightning, Wind, Activity, Radar, Gamepad2, Target, Gauge, Maximize2, Minimize2, Video } from 'lucide-react';
 import { PlayerStats, WeaponType } from '../game/types';
+import type { CameraView3D } from '../game/three/renderer3d';
 import { WEAPONS, WEAPON_ORDER } from '../game/weapons';
 import { soundEngine } from '../game/audio';
 import {
@@ -39,6 +40,8 @@ interface GameHUDProps {
   isFullscreen?: boolean;
   onRequestLandscape?: () => void;
   onExitFullscreen?: () => void;
+  cameraView3D?: CameraView3D;
+  onCycleCameraView3D?: () => void;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = ({
@@ -62,6 +65,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   isFullscreen = false,
   onRequestLandscape,
   onExitFullscreen,
+  cameraView3D = 'action',
+  onCycleCameraView3D,
 }) => {
   const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
   const [upgradeDrawerOpen, setUpgradeDrawerOpen] = React.useState(false);
@@ -243,6 +248,23 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   tabIndex={-1}
                 >
                   <Gamepad2 className="w-3.5 h-3.5 text-pink-400" />
+                </button>
+              )}
+              {onCycleCameraView3D && (
+                <button
+                  type="button"
+                  data-testid="hud-cam-3d-toggle"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    onCycleCameraView3D();
+                  }}
+                  className="p-1.5 rounded-lg border border-sky-400/50 bg-[#0a1220]/90 text-sky-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                  title={`3D Camera View: ${cameraView3D.toUpperCase()} (Tab)`}
+                  aria-label="Cycle 3D Camera Angle"
+                  tabIndex={-1}
+                >
+                  <Video className="w-3.5 h-3.5" />
                 </button>
               )}
               {onToggleRadar && (
@@ -784,6 +806,26 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               >
                 <Gamepad2 className="w-3.5 h-3.5 text-pink-400" />
                 <span className="hidden sm:inline">TOUCH</span>
+              </button>
+            )}
+            {onCycleCameraView3D && (
+              <button
+                type="button"
+                data-testid="hud-cam-3d-toggle"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                  onCycleCameraView3D();
+                }}
+                className="pointer-events-auto inline-flex items-center gap-1 p-1.5 sm:px-2 sm:py-2 rounded border border-sky-400/50 bg-[#0a1220]/90 hover:bg-slate-800 text-sky-300 transition-colors focus:outline-none cursor-pointer text-[10px] font-mono font-bold"
+                title={`Cycle 3D Camera Angle (Tab) — Current: ${cameraView3D.toUpperCase()}`}
+                aria-label="Cycle 3D Camera Angle"
+                tabIndex={-1}
+              >
+                <Video className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden sm:inline">
+                  3D {cameraView3D === 'overhead' ? 'TOP' : cameraView3D.toUpperCase()}
+                </span>
               </button>
             )}
             {onToggleRadar && (

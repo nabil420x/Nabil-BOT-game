@@ -250,18 +250,30 @@ import {
   type SpectateJoinedPayload,
 } from './duelClient';
 import { computeViewportCameraScale } from './orientation';
+import {
+  CyberRenderer3D,
+  type CameraView3D,
+  type DuelActorRenderState,
+} from './three/renderer3d';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 1600;
 const MAX_PARTICLES = 320;
 const MAX_FLOATING_TEXTS = 45;
 
+export type RenderDimensionMode = '2d' | '3d';
+
 export class GameEngine {
   public canvas: HTMLCanvasElement;
   public ctx: CanvasRenderingContext2D;
+  private renderer3d: CyberRenderer3D | null = null;
+  private renderDimension: RenderDimensionMode = '2d';
+  private threeMountContainer: HTMLElement | null = null;
+  private inputTarget: HTMLElement;
   private animFrameId: number | null = null;
   private destroyed = false;
   private lastTime: number = 0;
+  private lastRenderDt = 0.016;
   private currentDpr = 1;
 
   private writeStorageSafe(key: string, value: string): void {
@@ -710,12 +722,28 @@ export class GameEngine {
   constructor(
     canvas: HTMLCanvasElement,
     onStateChange: (state: GameState) => void,
-    onStatsSync: (stats: PlayerStats, wave: number, enemiesLeft: number, isBoss: boolean) => void
+    onStatsSync: (stats: PlayerStats, wave: number, enemiesLeft: number, isBoss: boolean) => void,
+    threeMountContainer?: HTMLElement | null,
+    initialRenderDimension: RenderDimensionMode = '2d'
   ) {
     this.canvas = canvas;
-    const context = canvas.getContext('2d', { alpha: false });
+    this.threeMountContainer = threeMountContainer ?? null;
+    const context = canvas.getContext('2d', { alpha: true });
     if (!context) throw new Error('Could not acquire 2d context');
     this.ctx = context;
+
+    this.renderDimension = initialRenderDimension;
+    if (initialRenderDimension === '3d' && this.threeMountContainer && typeof document !== 'undefined') {
+      try {
+        this.renderer3d = new CyberRenderer3D(this.threeMountContainer);
+      } catch (err) {
+        console.warn('[NaBil-BOT] WebGL 3D init fell back to 2D:', err);
+        this.renderer3d = null;
+        this.renderDimension = '2d';
+      }
+    }
+    this.inputTarget = this.renderer3d ? this.renderer3d.domElement : this.canvas;
+
     this.onStateChange = onStateChange;
     this.onStatsSync = onStatsSync;
 
@@ -914,6 +942,57 @@ export class GameEngine {
       this.canvas.width = nextW;
       this.canvas.height = nextH;
     }
+    this.renderer3d?.resize(w, h);
+  }
+
+  public cycleCameraView3D(): CameraView3D {
+    if (!this.renderer3d) return 'action';
+    return this.renderer3d.cycleCameraView();
+  }
+
+  public getCameraView3D(): CameraView3D {
+    return this.renderer3d?.getCameraView() ?? 'action';
+  }
+
+  public isWebGL3DActive(): boolean {
+    return Boolean(this.renderer3d);
+  }
+
+  public getRenderDimension(): RenderDimensionMode {
+    return this.renderDimension;
+  }
+
+  public setRenderDimension(mode: RenderDimensionMode): RenderDimensionMode {
+    if (this.destroyed) return this.renderDimension;
+    if (mode === this.renderDimension && (mode === '2d' ? !this.renderer3d : Boolean(this.renderer3d))) {
+      return this.renderDimension;
+    }
+
+    this.unbindInputTargetListeners();
+
+    if (mode === '3d') {
+      if (!this.renderer3d && this.threeMountContainer && typeof document !== 'undefined') {
+        try {
+          this.renderer3d = new CyberRenderer3D(this.threeMountContainer);
+        } catch (err) {
+          console.warn('[NaBil-BOT] WebGL 3D activation fell back to 2D:', err);
+          this.renderer3d = null;
+        }
+      }
+      this.renderDimension = this.renderer3d ? '3d' : '2d';
+    } else {
+      if (this.renderer3d) {
+        this.renderer3d.dispose();
+        this.renderer3d = null;
+      }
+      this.renderDimension = '2d';
+    }
+
+    this.inputTarget = this.renderer3d ? this.renderer3d.domElement : this.canvas;
+    this.bindInputTargetListeners();
+    this.resizeCanvas();
+    this.updateMouseWorldPos();
+    return this.renderDimension;
   }
 
   private getTargetBaseCameraScale(): number {
@@ -924,21 +1003,37 @@ export class GameEngine {
     return computeViewportCameraScale(viewW, viewH);
   }
 
+  private handleContextMenu = (e: Event) => {
+    e.preventDefault();
+  };
+
+  private bindInputTargetListeners() {
+    this.inputTarget.addEventListener('mousedown', this.handleMouseDown);
+    this.inputTarget.addEventListener('contextmenu', this.handleContextMenu);
+    this.inputTarget.addEventListener('touchstart', this.handleTouchStart, { passive: false });
+    this.inputTarget.addEventListener('touchmove', this.handleTouchMove, { passive: false });
+    this.inputTarget.addEventListener('touchend', this.handleTouchEnd);
+    this.inputTarget.addEventListener('touchcancel', this.handleTouchEnd);
+  }
+
+  private unbindInputTargetListeners() {
+    this.inputTarget.removeEventListener('mousedown', this.handleMouseDown);
+    this.inputTarget.removeEventListener('contextmenu', this.handleContextMenu);
+    this.inputTarget.removeEventListener('touchstart', this.handleTouchStart);
+    this.inputTarget.removeEventListener('touchmove', this.handleTouchMove);
+    this.inputTarget.removeEventListener('touchend', this.handleTouchEnd);
+    this.inputTarget.removeEventListener('touchcancel', this.handleTouchEnd);
+  }
+
   private setupListeners() {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
     document.addEventListener('visibilitychange', this.handleVisibility);
 
-    this.canvas.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mouseup', this.handleMouseUp);
     window.addEventListener('mousemove', this.handleMouseMove);
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-    this.canvas.addEventListener('touchstart', this.handleTouchStart, { passive: false });
-    this.canvas.addEventListener('touchmove', this.handleTouchMove, { passive: false });
-    this.canvas.addEventListener('touchend', this.handleTouchEnd);
-    this.canvas.addEventListener('touchcancel', this.handleTouchEnd);
+    this.bindInputTargetListeners();
 
     // Window resize
     window.addEventListener('resize', this.handleResize);
@@ -955,14 +1050,12 @@ export class GameEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
     document.removeEventListener('visibilitychange', this.handleVisibility);
-    this.canvas.removeEventListener('mousedown', this.handleMouseDown);
     window.removeEventListener('mouseup', this.handleMouseUp);
     window.removeEventListener('mousemove', this.handleMouseMove);
-    this.canvas.removeEventListener('touchstart', this.handleTouchStart);
-    this.canvas.removeEventListener('touchmove', this.handleTouchMove);
-    this.canvas.removeEventListener('touchend', this.handleTouchEnd);
-    this.canvas.removeEventListener('touchcancel', this.handleTouchEnd);
+    this.unbindInputTargetListeners();
     window.removeEventListener('resize', this.handleResize);
+    this.renderer3d?.dispose();
+    this.renderer3d = null;
   }
 
   private handleTouchStart = (e: TouchEvent) => {
@@ -1027,6 +1120,21 @@ export class GameEngine {
 
     if (key === 'm' && !isTyping) {
       soundEngine.toggleMute();
+    }
+
+    // 3D Camera Angle Toggle (Tab or F2)
+    if (!isTyping && (e.code === 'Tab' || e.key === 'F2') && this.renderer3d) {
+      e.preventDefault();
+      const nextCam = this.cycleCameraView3D();
+      if (this.state === 'playing') {
+        this.spawnFloatingText(
+          `3D CAM: ${nextCam.toUpperCase()}`,
+          this.player.x,
+          this.player.y - 45,
+          '#38bdf8'
+        );
+      }
+      window.dispatchEvent(new CustomEvent('nabilbot:camview', { detail: nextCam }));
     }
 
     // Pause toggle (in Duel mode, use Escape only so P never collides)
@@ -1197,6 +1305,12 @@ export class GameEngine {
   };
 
   private updateMouseWorldPos() {
+    if (this.renderer3d) {
+      const pt = this.renderer3d.screenToArenaWorld(this.mouse.clientX, this.mouse.clientY);
+      this.mouse.worldX = pt.x;
+      this.mouse.worldY = pt.y;
+      return;
+    }
     const rect = this.canvas.getBoundingClientRect();
     const dpr = this.currentDpr || getOptimalCanvasDpr(window.devicePixelRatio || 1);
     const canvasCenterX = (this.canvas.width / dpr) / 2;
@@ -3506,6 +3620,7 @@ export class GameEngine {
           this.player.vy = 0;
         }
 
+        this.lastRenderDt = dt;
         this.update(dt);
         this.render();
 
@@ -3569,7 +3684,15 @@ export class GameEngine {
       } finally {
         this.justPressedKeys.clear();
         if (!this.destroyed) {
-          this.animFrameId = requestAnimationFrame(frame);
+          if (this.renderer3d?.isSoftwareGl) {
+            this.renderer3d.afterDraw(() => {
+              if (!this.destroyed) {
+                this.animFrameId = requestAnimationFrame(frame);
+              }
+            });
+          } else {
+            this.animFrameId = requestAnimationFrame(frame);
+          }
         }
       }
     };
@@ -7753,6 +7876,11 @@ export class GameEngine {
     const width = this.canvas.width / dpr;
     const height = this.canvas.height / dpr;
 
+    if (this.renderer3d) {
+      this.render3DSceneAndOverlay(dpr, width, height);
+      return;
+    }
+
     this.ctx.save();
     this.ctx.scale(dpr, dpr);
 
@@ -7838,6 +7966,279 @@ export class GameEngine {
     // Screen-space atmospheric shimmer + low-HP alert vignette
     this.renderAtmosphericForeground(width, height);
     if (this.state === 'playing' && !this.isDuelMode && this.radarEnabled) {
+      this.renderRadarMinimap(width, height);
+    }
+    this.renderScreenVignette(width, height);
+
+    this.ctx.restore();
+  }
+
+  private render3DSceneAndOverlay(dpr: number, width: number, height: number) {
+    const renderer3d = this.renderer3d!;
+    const nowMs = this.frameNowMs || performance.now();
+    const nowSec = nowMs * 0.001;
+
+    const primarySlot: DuelSlotId =
+      this.isDuelMode && this.duelConfig?.mode === 'online'
+        ? this.duelConfig.localSlot || 'p1'
+        : 'p1';
+    const isSpectatorView = Boolean(this.isDuelMode && this.duelConfig?.isSpectator);
+    const heroActor = this.isDuelMode ? this.getDuelActorRef(primarySlot) || this.player : this.player;
+    const heroScore = this.isDuelMode ? this.getDuelScoreRef(primarySlot) : null;
+    const heroRespawning = Boolean(this.isDuelMode && heroScore && heroScore.respawnTimer > 0);
+
+    const neonSkin =
+      !this.isDuelMode && this.activeCraftSkin === 'neon'
+        ? NEON_CRAFT_SKINS[this.activeCraft] || null
+        : null;
+
+    const duelActors: DuelActorRenderState[] = [];
+    if (this.isDuelMode) {
+      for (const slot of this.getActiveDuelSlots()) {
+        const score = this.getDuelScoreRef(slot);
+        const actor = this.getDuelActorRef(slot);
+        if (!score || !actor) continue;
+        if (this.duelConfig?.mode === 'online' && !score.connected) continue;
+        if (slot === primarySlot && !isSpectatorView) continue;
+        const craftId =
+          slot === 'p1'
+            ? this.activeCraft
+            : slot === 'p2'
+            ? this.player2.activeCraft
+            : this.duelExtraActors.get(slot)?.activeCraft || 'cyber_falcon';
+        duelActors.push({
+          slot,
+          x: actor.x,
+          y: actor.y,
+          vx: actor.vx,
+          vy: actor.vy,
+          angle: actor.angle,
+          scaleX: actor.scaleX,
+          scaleY: actor.scaleY,
+          radius: actor.radius,
+          craftId,
+          color: score.color || (slot === 'p1' ? '#00f3ff' : '#ff0077'),
+          invulnerableTimer: actor.invulnerableTimer,
+          isDashing: actor.isDashing,
+          momentumTimer: score.momentumTimer,
+          respawnTimer: score.respawnTimer,
+          shield: score.shield,
+          maxShield: score.maxShield,
+          trail: this.getDuelTrailRef(slot),
+        });
+      }
+    }
+
+    let companionDrone: { x: number; y: number; angle: number; color: string; id: string } | null = null;
+    if (!this.isDuelMode && this.storeGear.activeCompanion && this.state === 'playing') {
+      const compDef = COMPANION_DRONES[this.storeGear.activeCompanion];
+      if (compDef) {
+        const orbitAngle = nowSec * 2.1 + Math.PI;
+        const cx = this.player.x + Math.cos(orbitAngle) * 58;
+        const cy = this.player.y + Math.sin(orbitAngle) * 58;
+        const target = selectWingmanTarget(cx, cy, this.enemies, 620);
+        companionDrone = {
+          x: cx,
+          y: cy,
+          angle: target ? target.angle : this.player.angle,
+          color: compDef.color,
+          id: compDef.id,
+        };
+      }
+    }
+
+    const wingmen: Array<{ x: number; y: number; angle: number; color: string }> = [];
+    if (!this.isDuelMode && this.cachedAugMods.wingmanCount > 0 && this.state === 'playing') {
+      for (let i = 0; i < this.cachedAugMods.wingmanCount; i++) {
+        const orbit = computeWingmanOrbitPosition(
+          this.player.x,
+          this.player.y,
+          i,
+          this.cachedAugMods.wingmanCount,
+          nowSec
+        );
+        const target = selectWingmanTarget(orbit.x, orbit.y, this.enemies, 580);
+        wingmen.push({
+          x: orbit.x,
+          y: orbit.y,
+          angle: target ? target.angle : this.player.angle,
+          color: '#00f3ff',
+        });
+      }
+    }
+
+    renderer3d.renderFrame({
+      dt: this.lastRenderDt,
+      nowMs,
+      level: this.currentLevel,
+      isDuelMode: this.isDuelMode,
+      duelMapTheme: this.duelMapTheme,
+      isSpectator: isSpectatorView,
+      cameraX: this.camera.x,
+      cameraY: this.camera.y,
+      cameraShakeX: this.camera.shakeOffsetX,
+      cameraShakeY: this.camera.shakeOffsetY,
+      cameraShakeAngle: this.camera.shakeAngle,
+      cameraScale: this.cameraScale,
+      player: {
+        x: heroActor.x,
+        y: heroActor.y,
+        vx: heroActor.vx,
+        vy: heroActor.vy,
+        angle: heroActor.angle,
+        scaleX: heroActor.scaleX,
+        scaleY: heroActor.scaleY,
+        radius: heroActor.radius,
+        isDashing: heroActor.isDashing,
+        invulnerableTimer: heroActor.invulnerableTimer,
+        craftId: this.activeCraft,
+        neonSkin,
+        weaponType: this.stats.activeWeapon,
+        shieldRatio:
+          this.isDuelMode && heroScore
+            ? heroScore.shield / Math.max(1, heroScore.maxShield)
+            : this.stats.currentShield / Math.max(1, this.stats.maxShield),
+        overdriveActive: this.overdriveTimer > 0,
+        dashOvercharged: this.dashOverchargeTimer > 0,
+        cryoAuraRadius: !this.isDuelMode ? this.cachedAugMods.cryoAuraRadius : 0,
+        respawning: heroRespawning,
+        aimWorldX: this.mouse.worldX,
+        aimWorldY: this.mouse.worldY,
+        showAimReticle: this.state === 'playing' && this.mouse.hasMoved && !isSpectatorView,
+        isFiring:
+          this.state === 'playing' &&
+          !heroRespawning &&
+          (this.mouse.isDown ||
+            this.virtualFiring ||
+            this.heldKeys.has(' ') ||
+            this.heldKeys.has('space') ||
+            this.heldKeys.has('f') ||
+            this.heldKeys.has('j') ||
+            this.heldKeys.has('enter')),
+      },
+      duelActors,
+      enemies: this.enemies,
+      projectiles: this.projectiles,
+      particles: this.particles,
+      pickups: this.pickups,
+      arenaBarrels: this.arenaBarrels,
+      goldenCores: this.goldenCores,
+      duelObstacles: this.duelObstacles,
+      duelTacticalWalls: this.duelTacticalWalls,
+      companionDrone,
+      wingmen,
+      finisherShockwaves: this.finisherShockwaves,
+      electricArcs: this.electricArcs,
+      cyberStorm: this.cyberStorm,
+      playerTrail: this.isDuelMode ? this.getDuelTrailRef(primarySlot) : [],
+      activeAugments: this.activeAugments,
+    });
+
+    // Clear transparent 2D overlay canvas and paint crisp projected markers + floating combat text + radar
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.state !== 'playing') return;
+
+    this.ctx.save();
+    this.ctx.scale(dpr, dpr);
+
+    // 1. Projected Enemy Health Bars (Bosses, Tanks, Bounties, Damaged Elites)
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.state === 'ko') continue;
+      if (e.hp >= e.maxHp && e.type !== 'goliath' && e.type !== 'behemoth' && !e.isBountyTarget) continue;
+      const proj = renderer3d.projectToScreen(e.x, e.y, Math.max(2.1, e.radius * 0.04 + 1.4));
+      if (!proj) continue;
+      const barW = e.type === 'goliath' || e.type === 'behemoth' ? 72 : 38;
+      const hpRatio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
+      this.ctx.fillStyle = 'rgba(5, 9, 18, 0.85)';
+      this.ctx.fillRect(proj.x - barW * 0.5, proj.y, barW, 5);
+      this.ctx.fillStyle = e.isBountyTarget ? '#facc15' : e.color || '#ff2a55';
+      this.ctx.fillRect(proj.x - barW * 0.5 + 1, proj.y + 1, Math.max(0, (barW - 2) * hpRatio), 3);
+      if (e.isBountyTarget && e.bountyCodename) {
+        this.ctx.font = 'bold 10px ui-monospace, monospace';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = '#fde047';
+        this.ctx.fillText(`🎯 ${e.bountyCodename}`, proj.x, proj.y - 6);
+      } else if ((e.type === 'goliath' || e.type === 'behemoth') && e.bossTitle) {
+        this.ctx.font = 'bold 10px ui-monospace, monospace';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = '#fda4af';
+        this.ctx.fillText(e.bossTitle, proj.x, proj.y - 6);
+      }
+    }
+
+    // 2. Projected Golden Core & Barrel tags
+    if (!this.isDuelMode) {
+      for (const core of this.goldenCores) {
+        const proj = renderer3d.projectToScreen(core.x, core.y, 2.7);
+        if (!proj) continue;
+        const hpRatio = Math.max(0, Math.min(1, core.hp / Math.max(1, core.maxHp)));
+        this.ctx.fillStyle = '#090d16';
+        this.ctx.fillRect(proj.x - 20, proj.y, 40, 5);
+        this.ctx.fillStyle = '#facc15';
+        this.ctx.fillRect(proj.x - 20, proj.y, 40 * hpRatio, 5);
+        this.ctx.font = 'bold 10px ui-monospace, monospace';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = '#fde047';
+        this.ctx.fillText('💎 GOLDEN CORE', proj.x, proj.y - 6);
+      }
+      for (const b of this.arenaBarrels) {
+        const proj = renderer3d.projectToScreen(b.x, b.y, 2.1);
+        if (!proj) continue;
+        this.ctx.font = 'bold 9px ui-monospace, monospace';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillStyle = b.type === 'cryo' ? '#cffafe' : '#fde047';
+        this.ctx.fillText(b.type === 'cryo' ? '❄️ CRYO' : '💥 PLASMA', proj.x, proj.y);
+      }
+    }
+
+    // 3. Projected Duel Player Nameplates & Tactical Wall HP Bars
+    if (this.isDuelMode) {
+      const localSlot = this.duelConfig?.localSlot || 'p1';
+      for (const slot of this.getActiveDuelSlots()) {
+        const score = this.getDuelScoreRef(slot);
+        const actor = this.getDuelActorRef(slot);
+        if (!score || !actor || score.respawnTimer > 0) continue;
+        if (this.duelConfig?.mode === 'online' && !score.connected) continue;
+        const proj = renderer3d.projectToScreen(actor.x, actor.y, 2.55);
+        if (!proj) continue;
+        const isLocalPilot = !this.duelConfig?.isSpectator && this.duelConfig?.mode === 'online' && slot === localSlot;
+        const tagColor = score.color || (slot === 'p1' ? '#00f3ff' : '#ff0077');
+        this.renderDuelPlayerTag(proj.x, proj.y, `${score.name}${isLocalPilot ? ' ★' : ''}`, tagColor);
+      }
+      for (const wall of this.duelTacticalWalls) {
+        if (wall.hp <= 0) continue;
+        const proj = renderer3d.projectToScreen(wall.x, wall.y, 3.1);
+        if (!proj) continue;
+        const hpRatio = Math.max(0, Math.min(1, wall.hp / Math.max(1, wall.maxHp)));
+        this.ctx.fillStyle = 'rgba(5, 9, 18, 0.85)';
+        this.ctx.fillRect(proj.x - 32, proj.y, 64, 5);
+        this.ctx.fillStyle = hpRatio > 0.5 ? '#22d3ee' : hpRatio > 0.25 ? '#fbbf24' : '#fb7185';
+        this.ctx.fillRect(proj.x - 31, proj.y + 1, Math.max(0, 62 * hpRatio), 3);
+      }
+    }
+
+    // 4. Projected Floating Damage Numbers & Combat Callouts
+    if (this.floatingTexts.length > 0) {
+      this.ctx.textAlign = 'center';
+      this.ctx.lineJoin = 'round';
+      for (let i = 0; i < this.floatingTexts.length; i++) {
+        const ft = this.floatingTexts[i];
+        const proj = renderer3d.projectToScreen(ft.x, ft.y, 2.2);
+        if (!proj) continue;
+        this.ctx.globalAlpha = Math.max(0, Math.min(1, ft.alpha));
+        const pxSize = Math.max(11, Math.round((ft.fontSize || 14) * (ft.scale || 1)));
+        this.ctx.font = `900 ${pxSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        this.ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+        this.ctx.lineWidth = ft.isCrit ? 4 : 3;
+        this.ctx.strokeText(ft.text, proj.x, proj.y);
+        this.ctx.fillStyle = ft.color;
+        this.ctx.fillText(ft.text, proj.x, proj.y);
+      }
+      this.ctx.globalAlpha = 1;
+    }
+
+    if (!this.isDuelMode && this.radarEnabled) {
       this.renderRadarMinimap(width, height);
     }
     this.renderScreenVignette(width, height);

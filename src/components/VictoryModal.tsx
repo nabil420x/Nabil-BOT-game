@@ -16,6 +16,7 @@ interface VictoryModalProps {
   onOpenStore?: () => void;
   onOpenMap?: () => void;
   onOpenProfile?: () => void;
+  onNextLevel?: () => void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
@@ -25,6 +26,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onOpenStore,
   onOpenMap,
   onOpenProfile,
+  onNextLevel,
 }) => {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -176,6 +178,15 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
 
         {/* Action CTAs */}
         <div className="flex flex-col gap-2">
+          {onNextLevel && !snapshot.isEndless && !snapshot.isBossRush && (
+            <button
+              onClick={onNextLevel}
+              className="w-full py-3 bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-sm uppercase tracking-wider rounded flex items-center justify-center gap-2 transition-all cursor-pointer shadow-[0_0_25px_rgba(16,185,129,0.6)] animate-pulse"
+            >
+              <span>🚀 PROCEED TO NEXT LEVEL (SECTOR {(snapshot.level || 1) + 1})</span>
+            </button>
+          )}
+
           <button
             data-start="true"
             onClick={onRestart}

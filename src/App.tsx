@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { RotateCw, X } from 'lucide-react';
-import { GameEngine } from './game/engine';
+import { GameEngine, type RenderDimensionMode } from './game/engine';
+import type { CameraView3D } from './game/three/renderer3d';
 import { GameState, PlayerStats, RunSnapshot, WeaponType, CraftId, DifficultyMode, CyberAugmentId } from './game/types';
 import { TitleScreen } from './components/TitleScreen';
 import { MapScreen } from './components/MapScreen';
@@ -59,9 +60,12 @@ import {
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const threeMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
 
   const [gameState, setGameState] = useState<GameState>('title');
+  const [renderDimension, setRenderDimension] = useState<RenderDimensionMode>('2d');
+  const [cameraView3D, setCameraView3D] = useState<CameraView3D>('action');
   const [currentTab, setCurrentTab] = useState<'home' | 'map' | 'store' | 'profile'>('home');
   const [profileInitialTab, setProfileInitialTab] = useState<'profile' | 'medals'>('profile');
   const [hudStats, setHudStats] = useState<PlayerStats | null>(null);
@@ -103,7 +107,7 @@ export default function App() {
   const [endlessBestWave, setEndlessBestWave] = useState(() => loadEndlessRecord().bestWave);
   const [bossRushBestStage, setBossRushBestStage] = useState(() => loadBossRushRecord().bestStage);
   const [radarEnabled, setRadarEnabled] = useState(false);
-  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(true);
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(() => detectTouchCapability());
   const [performanceMode, setPerformanceMode] = useState<PerformanceMode>(() => loadPerformanceMode());
   const [viewportLayout, setViewportLayout] = useState<ViewportLayoutState>(() => {
     if (typeof window === 'undefined') {
@@ -219,7 +223,9 @@ export default function App() {
     const engine = new GameEngine(
       canvasRef.current,
       handleStateChange,
-      handleStatsSync
+      handleStatsSync,
+      threeMountRef.current,
+      '2d'
     );
     engine.setPerformanceMode(loadPerformanceMode());
     engine.setDuelCallbacks(
@@ -276,6 +282,7 @@ export default function App() {
   // Keep engine informed when full-screen overlays cover the canvas to save phone battery/GPU
   useEffect(() => {
     const covered =
+      gameState === 'title' ||
       currentTab !== 'home' ||
       isDailyMissionsOpen ||
       isGlobalEventsOpen ||
@@ -284,6 +291,7 @@ export default function App() {
       isCyberDuelOpen;
     engineRef.current?.setOverlayCoveringCanvas(covered);
   }, [
+    gameState,
     currentTab,
     isDailyMissionsOpen,
     isGlobalEventsOpen,
@@ -291,6 +299,23 @@ export default function App() {
     isLeaderboardOpen,
     isCyberDuelOpen,
   ]);
+
+  // Mirror state on document.body.dataset.state and sync 3D camera shortcut events
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state =
+        gameState === 'victory' || gameState === 'duel_victory' ? 'gameover' : gameState;
+    }
+  }, [gameState]);
+
+  useEffect(() => {
+    const onCamView = (e: Event) => {
+      const detail = (e as CustomEvent<CameraView3D>).detail;
+      if (detail) setCameraView3D(detail);
+    };
+    window.addEventListener('nabilbot:camview', onCamView);
+    return () => window.removeEventListener('nabilbot:camview', onCamView);
+  }, []);
 
   // Global keyboard shortcut (F3 or Backtick) to toggle System Health overlay
   useEffect(() => {
@@ -427,6 +452,42 @@ export default function App() {
       setRadarEnabled(engineRef.current.toggleRadar());
     }
   };
+
+  const handleCycleCameraView3D = useCallback(() => {
+    if (engineRef.current) {
+      setCameraView3D(engineRef.current.cycleCameraView3D());
+    }
+  }, []);
+
+  const handleChangeRenderDimension = useCallback((mode: RenderDimensionMode) => {
+    const active = engineRef.current ? engineRef.current.setRenderDimension(mode) : mode;
+    setRenderDimension(active);
+    if (engineRef.current && active === '3d') {
+      setCameraView3D(engineRef.current.getCameraView3D());
+    }
+  }, []);
+
+  const handlePlay3DVersion = useCallback(() => {
+    const active = engineRef.current ? engineRef.current.setRenderDimension('3d') : '3d';
+    setRenderDimension(active);
+    if (engineRef.current && active === '3d') {
+      setCameraView3D(engineRef.current.getCameraView3D());
+    }
+    recordDailyPlayStreak();
+    if (viewportLayout.hasTouchPointer) {
+      void handleRequestLandscape();
+    }
+    setCurrentTab('home');
+    setIsDailyMissionsOpen(false);
+    setIsGlobalEventsOpen(false);
+    setIsSupplyCratesOpen(false);
+    setIsLeaderboardOpen(false);
+    setIsCyberDuelOpen(false);
+    setDuelHud(null);
+    setDuelVictory(null);
+    engineRef.current?.startRun(undefined, difficulty);
+    setFreeSupplyKeysCount(loadSupplyCrateState().freeKeys);
+  }, [difficulty, handleRequestLandscape, viewportLayout.hasTouchPointer]);
 
   const handleToggleTouchControls = () => {
     setTouchControlsEnabled((prev) => {
@@ -785,10 +846,24 @@ export default function App() {
 
   return (
     <div className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-[#05060a]">
-      {/* 60fps Canvas Viewport */}
+      {/* Dedicated Three.js 3D WebGL Arena Viewport (mounted when 3D Version is active) */}
+      <div
+        ref={threeMountRef}
+        data-testid="three-viewport"
+        className={
+          renderDimension === '3d'
+            ? 'absolute inset-0 w-full h-full z-0 touch-none block pointer-events-auto'
+            : 'hidden pointer-events-none'
+        }
+      />
+      {/* Classic 2D Arena Canvas / 3D Tactical Markers & Radar Overlay */}
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 w-full h-full block cursor-crosshair z-0 touch-none"
+        className={
+          renderDimension === '3d'
+            ? 'absolute inset-0 w-full h-full block pointer-events-none z-10'
+            : 'absolute inset-0 w-full h-full block cursor-crosshair z-0 touch-none'
+        }
       />
 
       {/* Screen Shell Overlays */}
@@ -818,6 +893,9 @@ export default function App() {
           diamonds={walletDiamonds}
           performanceMode={performanceMode}
           onCyclePerformanceMode={handleCyclePerformanceMode}
+          renderDimension={renderDimension}
+          onChangeRenderDimension={handleChangeRenderDimension}
+          onPlay3DVersion={handlePlay3DVersion}
         />
       )}
 
@@ -1007,6 +1085,8 @@ export default function App() {
               isFullscreen={viewportLayout.isFullscreen}
               onRequestLandscape={() => void handleRequestLandscape()}
               onExitFullscreen={() => void handleExitFullscreen()}
+              cameraView3D={cameraView3D}
+              onCycleCameraView3D={renderDimension === '3d' ? handleCycleCameraView3D : undefined}
             />
             {touchControlsEnabled && (
               <TouchControlsOverlay
@@ -1117,6 +1197,11 @@ export default function App() {
           onOpenStore={handleOpenStore}
           onOpenMap={handleOpenMap}
           onOpenProfile={() => handleOpenProfile('profile')}
+          onNextLevel={
+            runSnapshot.level && !runSnapshot.isEndless && !runSnapshot.isBossRush && runSnapshot.level < 100
+              ? () => handleStartGame(runSnapshot.level + 1)
+              : undefined
+          }
         />
       )}
 
