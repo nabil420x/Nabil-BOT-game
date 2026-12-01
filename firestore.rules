@@ -1,0 +1,163 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny fallback across the entire database
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidGameAccount(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'provider',
+          'displayName',
+          'callsign',
+          'photoUrl',
+          'coins',
+          'diamonds',
+          'bestScore',
+          'highestLevelUnlocked',
+          'activeWeapon',
+          'activeCraft',
+          'unlockedWeapons',
+          'unlockedCrafts',
+          'totalBattles',
+          'totalPurges',
+          'endlessBestWave',
+          'bossRushBestStage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'provider',
+          'displayName',
+          'callsign',
+          'photoUrl',
+          'coins',
+          'diamonds',
+          'bestScore',
+          'highestLevelUnlocked',
+          'activeWeapon',
+          'activeCraft',
+          'unlockedWeapons',
+          'unlockedCrafts',
+          'totalBattles',
+          'totalPurges',
+          'endlessBestWave',
+          'bossRushBestStage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid == userId &&
+        data.provider is string &&
+        data.provider in ['facebook.com', 'google.com', 'password'] &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.callsign is string &&
+        data.callsign.size() >= 1 &&
+        data.callsign.size() <= 32 &&
+        data.photoUrl is string &&
+        data.photoUrl.size() <= 512 &&
+        data.coins is int &&
+        data.coins >= 0 &&
+        data.coins <= 100000000 &&
+        data.diamonds is int &&
+        data.diamonds >= 0 &&
+        data.diamonds <= 10000000 &&
+        data.bestScore is int &&
+        data.bestScore >= 0 &&
+        data.bestScore <= 1000000000 &&
+        data.highestLevelUnlocked is int &&
+        data.highestLevelUnlocked >= 1 &&
+        data.highestLevelUnlocked <= 100 &&
+        data.activeWeapon is string &&
+        data.activeWeapon.size() >= 1 &&
+        data.activeWeapon.size() <= 40 &&
+        data.activeCraft is string &&
+        data.activeCraft.size() >= 1 &&
+        data.activeCraft.size() <= 40 &&
+        data.unlockedWeapons is list &&
+        data.unlockedWeapons.size() >= 1 &&
+        data.unlockedWeapons.size() <= 30 &&
+        data.unlockedCrafts is list &&
+        data.unlockedCrafts.size() >= 1 &&
+        data.unlockedCrafts.size() <= 30 &&
+        data.totalBattles is int &&
+        data.totalBattles >= 0 &&
+        data.totalBattles <= 10000000 &&
+        data.totalPurges is int &&
+        data.totalPurges >= 0 &&
+        data.totalPurges <= 100000000 &&
+        data.endlessBestWave is int &&
+        data.endlessBestWave >= 0 &&
+        data.endlessBestWave <= 10000 &&
+        data.bossRushBestStage is int &&
+        data.bossRushBestStage >= 0 &&
+        data.bossRushBestStage <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidGameAccount(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidGameAccount(incoming(), userId) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'provider',
+          'displayName',
+          'callsign',
+          'photoUrl',
+          'coins',
+          'diamonds',
+          'bestScore',
+          'highestLevelUnlocked',
+          'activeWeapon',
+          'activeCraft',
+          'unlockedWeapons',
+          'unlockedCrafts',
+          'totalBattles',
+          'totalPurges',
+          'endlessBestWave',
+          'bossRushBestStage',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
+    }
+  }
+}

@@ -1555,6 +1555,58 @@ export class GameEngine {
     saveDifficultyMode(mode);
   }
 
+  public reloadSavedProgressFromStorage(): { bestScore: number; highestLevelUnlocked: number } {
+    if (typeof window === 'undefined') {
+      return { bestScore: this.bestScore, highestLevelUnlocked: this.highestLevelUnlocked };
+    }
+    const savedBest = localStorage.getItem('neon_vanguard_best');
+    if (savedBest) {
+      this.bestScore = Math.max(0, parseInt(savedBest, 10) || 0);
+    }
+
+    const savedLvl = localStorage.getItem('nabilbot_unlocked_level');
+    if (savedLvl) {
+      this.highestLevelUnlocked = Math.max(1, Math.min(LEVELS.length, parseInt(savedLvl, 10) || 1));
+    }
+
+    const savedCoins = localStorage.getItem('nabilbot_coins');
+    if (savedCoins !== null) {
+      this.stats.coins = Math.max(0, parseInt(savedCoins, 10) || 0);
+    }
+    this.stats.diamonds = loadDiamonds();
+
+    const savedWeapons = localStorage.getItem('nabilbot_unlocked_weapons');
+    if (savedWeapons) {
+      try {
+        const parsed = JSON.parse(savedWeapons);
+        this.stats.unlockedWeapons = Object.fromEntries(
+          WEAPON_ORDER.map((wId) => [wId, wId === 'pulse' ? true : !!parsed[wId]])
+        ) as Record<WeaponType, boolean>;
+      } catch {
+        // ignore parse error
+      }
+    }
+
+    const savedActiveWep = localStorage.getItem('nabilbot_active_weapon') as WeaponType;
+    if (savedActiveWep && this.stats.unlockedWeapons[savedActiveWep]) {
+      this.stats.activeWeapon = savedActiveWep;
+    }
+
+    this.activeCraft = loadActiveCraft();
+    this.unlockedCrafts = loadUnlockedCrafts();
+    this.activeCraftSkin = getActiveCraftSkin(this.activeCraft);
+    this.stats.activeCraftSkin = this.activeCraftSkin;
+    this.applyCraftModifiers();
+    this.refreshStoreGear();
+
+    const activeEnemies = this.countAliveEnemies();
+    this.onStatsSync(this.stats, this.currentWave, activeEnemies, this.bossActive);
+    return {
+      bestScore: this.bestScore,
+      highestLevelUnlocked: this.highestLevelUnlocked,
+    };
+  }
+
   public setDuelCallbacks(
     onDuelSync?: (snapshot: DuelHudSnapshot) => void,
     onDuelVictory?: (summary: DuelVictorySummary) => void,

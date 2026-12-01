@@ -1,9 +1,11 @@
-import React, { useState, useMemo } from 'react';
-import { Volume2, VolumeX, Play, Lock, ShoppingBag, Target, Menu as MenuIcon, MapPin, Sparkles, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Volume2, VolumeX, Play, Lock, ShoppingBag, Target, Menu as MenuIcon, MapPin, ChevronLeft, ChevronRight, Music } from 'lucide-react';
 import { soundEngine } from '../game/audio';
-import { LEVELS, REGIONS } from '../game/levels';
+import { bgMusicController } from '../game/music';
+import { LEVELS } from '../game/levels';
 import { PerformanceMode } from '../game/rules';
 import type { RenderDimensionMode } from '../game/engine';
+import type { AccountUiState } from '../game/accountSync';
 import { MenuModal } from './MenuModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -35,6 +37,10 @@ interface TitleScreenProps {
   renderDimension?: RenderDimensionMode;
   onChangeRenderDimension?: (mode: RenderDimensionMode) => void;
   onPlay3DVersion?: () => void;
+  accountState?: AccountUiState;
+  onFacebookLogin?: () => void;
+  onSaveAccount?: () => void;
+  onFacebookLogout?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -65,16 +71,32 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   renderDimension = '2d',
   onChangeRenderDimension,
   onPlay3DVersion,
+  accountState,
+  onFacebookLogin,
+  onSaveAccount,
+  onFacebookLogout,
 }) => {
   const [isMuted, setIsMuted] = useState(soundEngine.getMuted());
+  const [bgMusicEnabled, setBgMusicEnabled] = useState(() => bgMusicController.isEnabled());
   const [selectedLevel, setSelectedLevel] = useState(1);
   const [currentPage, setCurrentPage] = useState(1); // 10 levels per page (10 pages total for 100 levels)
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  useEffect(() => {
+    return bgMusicController.subscribe(() => {
+      setBgMusicEnabled(bgMusicController.isEnabled());
+    });
+  }, []);
 
   const handleToggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
     const muted = soundEngine.toggleMute();
     setIsMuted(muted);
+  };
+
+  const handleToggleBgMusic = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    bgMusicController.toggle();
   };
 
   const selectedDef = LEVELS[selectedLevel - 1] || LEVELS[0];
@@ -118,15 +140,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div className="absolute inset-0 z-30 pointer-events-auto overflow-hidden flex flex-col justify-between select-none bg-[#05060a]">
-      {/* Top Header: MENU, DAILY MISSION, STORE, Wallet & Audio */}
-      <div className="relative z-40 w-full flex flex-wrap justify-between items-center gap-1.5 sm:gap-2 p-2.5 sm:p-5 bg-gradient-to-b from-[#05060a]/88 via-[#05060a]/50 to-transparent pointer-events-none [&>*]:pointer-events-auto">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+      {/* Top Header: MENU, DAILY MISSION, STORE, Wallet & Audio (Always single line above game title) */}
+      <div className="relative z-40 w-full flex flex-nowrap justify-between items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 py-2 sm:px-3 sm:py-2.5 lg:px-4 lg:py-3 bg-gradient-to-b from-[#05060a]/88 via-[#05060a]/50 to-transparent overflow-x-auto pointer-events-auto">
+        <div className="flex items-center gap-1 lg:gap-2 flex-nowrap shrink-0 whitespace-nowrap">
           {/* Menu Button */}
           <button
             onClick={() => setIsMenuOpen(true)}
-            className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400 font-black text-[11px] sm:text-xs uppercase tracking-wider shadow-[0_0_15px_rgba(0,243,255,0.35)] flex items-center gap-1.5 sm:gap-2 transition-all cursor-pointer"
+            className="px-2 py-1.5 lg:px-3.5 lg:py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400 font-black text-[10px] lg:text-xs uppercase tracking-wider shadow-[0_0_15px_rgba(0,243,255,0.35)] flex items-center gap-1 lg:gap-1.5 transition-all cursor-pointer shrink-0"
           >
-            <MenuIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
+            <MenuIcon className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-cyan-300" />
             <span>MENU</span>
           </button>
 
@@ -134,9 +156,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           {onOpenDailyMissions && (
             <button
               onClick={onOpenDailyMissions}
-              className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-400 font-bold text-[11px] sm:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2 shadow-[0_0_12px_rgba(255,180,0,0.2)]"
+              className="px-2 py-1.5 lg:px-3.5 lg:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-400 font-bold text-[10px] lg:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 lg:gap-1.5 shadow-[0_0_12px_rgba(255,180,0,0.2)] shrink-0"
             >
-              <Target className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+              <Target className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-amber-400" />
               <span>DAILY MISSION</span>
               {unclaimedMissionsCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] animate-pulse">
@@ -149,52 +171,68 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           {/* Store Button */}
           <button
             onClick={onOpenStore}
-            className="px-2.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-400 font-bold text-[11px] sm:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2 shadow-[0_0_12px_rgba(255,180,0,0.2)]"
+            className="px-2 py-1.5 lg:px-3.5 lg:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-amber-500/50 hover:border-amber-400 font-bold text-[10px] lg:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 lg:gap-1.5 shadow-[0_0_12px_rgba(255,180,0,0.2)] shrink-0"
           >
-            <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+            <ShoppingBag className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-amber-400" />
             <span>STORE</span>
           </button>
 
           {/* Maps Button */}
           <button
             onClick={onOpenMap}
-            className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 font-bold text-[11px] sm:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5"
+            className="px-2 py-1.5 lg:px-3 lg:py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 font-bold text-[10px] lg:text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 lg:gap-1.5 shrink-0"
           >
-            <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400" />
+            <MapPin className="w-3.5 h-3.5 lg:w-4 lg:h-4 text-cyan-400" />
             <span>ALL MAPS ({LEVELS.length})</span>
           </button>
         </div>
 
         {/* Right: Wallet (Coins & Diamonds), PWA, Audio */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1 lg:gap-2 flex-nowrap shrink-0 whitespace-nowrap">
           <div
             onClick={onOpenStore}
-            className="flex items-center gap-2 px-3 py-1.5 bg-slate-900/95 border border-amber-500/50 rounded-xl cursor-pointer shadow-[0_0_12px_rgba(255,180,0,0.25)]"
+            className="flex items-center gap-1 px-1.5 py-1 lg:gap-1.5 lg:px-2.5 lg:py-1.5 bg-slate-900/95 border border-amber-500/50 rounded-xl cursor-pointer shadow-[0_0_12px_rgba(255,180,0,0.25)] shrink-0"
           >
-            <span className="text-sm">🪙</span>
-            <div className="flex flex-col text-left">
-              <span className="text-[8px] text-amber-300 font-bold tracking-wider uppercase font-mono">COINS</span>
-              <span className="text-xs font-bold font-mono-numbers text-amber-400">{coins.toLocaleString()}</span>
+            <span className="text-xs lg:text-sm">🪙</span>
+            <div className="flex flex-col text-left leading-tight">
+              <span className="text-[7px] lg:text-[8px] text-amber-300 font-bold tracking-wider uppercase font-mono">COINS</span>
+              <span className="text-[10px] lg:text-xs font-bold font-mono-numbers text-amber-400">{coins.toLocaleString()}</span>
             </div>
           </div>
 
           <div
             onClick={onOpenStore}
-            className="flex items-center gap-2 px-3 py-1.5 bg-slate-900/95 border border-cyan-500/50 rounded-xl cursor-pointer shadow-[0_0_12px_rgba(0,243,255,0.25)]"
+            className="flex items-center gap-1 px-1.5 py-1 lg:gap-1.5 lg:px-2.5 lg:py-1.5 bg-slate-900/95 border border-cyan-500/50 rounded-xl cursor-pointer shadow-[0_0_12px_rgba(0,243,255,0.25)] shrink-0"
           >
-            <span className="text-sm">💎</span>
-            <div className="flex flex-col text-left">
-              <span className="text-[8px] text-cyan-300 font-bold tracking-wider uppercase font-mono">DIAMONDS</span>
-              <span className="text-xs font-black font-mono-numbers text-cyan-300">{diamonds.toLocaleString()}</span>
+            <span className="text-xs lg:text-sm">💎</span>
+            <div className="flex flex-col text-left leading-tight">
+              <span className="text-[7px] lg:text-[8px] text-cyan-300 font-bold tracking-wider uppercase font-mono">DIAMONDS</span>
+              <span className="text-[10px] lg:text-xs font-black font-mono-numbers text-cyan-300">{diamonds.toLocaleString()}</span>
             </div>
           </div>
 
           <PWAInstallButton variant="compact" label="DOWNLOAD" />
 
           <button
+            type="button"
+            data-testid="title-music-toggle"
+            onClick={handleToggleBgMusic}
+            className={`px-2 py-1.5 lg:px-2.5 lg:py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1 text-[10px] lg:text-[11px] font-mono font-bold shrink-0 whitespace-nowrap ${
+              bgMusicEnabled
+                ? 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/60 hover:border-fuchsia-300'
+                : 'bg-slate-900/95 text-slate-400 border-slate-700 hover:text-slate-200'
+            }`}
+            title={bgMusicEnabled ? 'Background Music: ON (Click to turn off)' : 'Background Music: OFF (Click to turn on)'}
+            aria-label={bgMusicEnabled ? 'Turn Off Background Music' : 'Turn On Background Music'}
+          >
+            <Music className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">{bgMusicEnabled ? 'MUSIC' : 'OFF'}</span>
+          </button>
+
+          <button
             onClick={handleToggleMute}
-            className="p-2.5 rounded-xl bg-slate-900/95 text-cyan-400 border border-cyan-500/40 hover:border-cyan-400 transition-colors cursor-pointer"
-            title={isMuted ? 'Unmute' : 'Mute'}
+            className="p-1.5 lg:p-2.5 rounded-xl bg-slate-900/95 text-cyan-400 border border-cyan-500/40 hover:border-cyan-400 transition-colors cursor-pointer shrink-0"
+            title={isMuted ? 'Unmute SFX' : 'Mute SFX'}
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -204,7 +242,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Centerpiece: Full-Screen Cyber Circuit Background with Paged Winding Path (10 levels per page) */}
       <div className="absolute inset-0 w-full h-full z-10 flex flex-col items-center">
         {/* Stylish NaBil-BOT Title + Episode Switcher Stack */}
-        <div className="absolute top-[128px] sm:top-[62px] z-40 flex flex-col items-center gap-1.5 sm:gap-2 w-[92%] max-w-md pointer-events-none">
+        <div className="absolute top-[58px] sm:top-[64px] z-40 flex flex-col items-center gap-1.5 sm:gap-2 w-[92%] max-w-md pointer-events-none">
           <div className="flex flex-col items-center text-center select-none drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)]">
             <h1 className="text-3xl sm:text-5xl font-black italic tracking-[0.08em] leading-none bg-gradient-to-r from-cyan-300 via-white to-fuchsia-400 bg-clip-text text-transparent drop-shadow-[0_0_24px_rgba(0,243,255,0.85)]">
               NaBil-BOT
@@ -469,10 +507,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             className="w-full sm:w-auto px-6 py-2.5 sm:py-3 bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs sm:text-sm tracking-widest uppercase rounded-xl shadow-[0_0_25px_rgba(0,243,255,0.6)] transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 animate-pulse"
           >
             <Play className="w-4 h-4 fill-slate-950" />
-            <span>
-              DEPLOY TO LEVEL {selectedLevel}
-              {renderDimension === '3d' ? ' (3D)' : ''}
-            </span>
+            <span>PLAY</span>
           </button>
         </div>
       </div>
@@ -499,6 +534,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         renderDimension={renderDimension}
         onChangeRenderDimension={onChangeRenderDimension}
         onPlay3DVersion={onPlay3DVersion}
+        accountState={accountState}
+        onFacebookLogin={onFacebookLogin}
+        onSaveAccount={onSaveAccount}
+        onFacebookLogout={onFacebookLogout}
       />
     </div>
   );

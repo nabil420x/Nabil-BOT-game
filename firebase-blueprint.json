@@ -1,0 +1,124 @@
+{
+  "entities": {
+    "GameAccount": {
+      "title": "GameAccount",
+      "description": "Player's Facebook-authenticated cyber combat account and saved progression snapshot.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this account record."
+        },
+        "provider": {
+          "type": "string",
+          "description": "Sign-in provider ID (facebook.com)."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player's Facebook display name or commander name."
+        },
+        "callsign": {
+          "type": "string",
+          "description": "Commander combat callsign."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Facebook profile avatar URL."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Saved cyber coins wallet balance."
+        },
+        "diamonds": {
+          "type": "integer",
+          "description": "Saved cyber diamonds wallet balance."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest combat score achieved."
+        },
+        "highestLevelUnlocked": {
+          "type": "integer",
+          "description": "Highest unlocked sector level (1-100)."
+        },
+        "activeWeapon": {
+          "type": "string",
+          "description": "Currently equipped weapon ID."
+        },
+        "activeCraft": {
+          "type": "string",
+          "description": "Currently equipped flying craft ID."
+        },
+        "unlockedWeapons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of unlocked weapon IDs."
+        },
+        "unlockedCrafts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of unlocked flying craft IDs."
+        },
+        "totalBattles": {
+          "type": "integer",
+          "description": "Total completed or attempted battles."
+        },
+        "totalPurges": {
+          "type": "integer",
+          "description": "Total enemy purges recorded."
+        },
+        "endlessBestWave": {
+          "type": "integer",
+          "description": "Highest wave reached in Endless Overdrive."
+        },
+        "bossRushBestStage": {
+          "type": "integer",
+          "description": "Highest Boss Rush stage cleared."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last cloud save server timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "provider",
+        "displayName",
+        "callsign",
+        "photoUrl",
+        "coins",
+        "diamonds",
+        "bestScore",
+        "highestLevelUnlocked",
+        "activeWeapon",
+        "activeCraft",
+        "unlockedWeapons",
+        "unlockedCrafts",
+        "totalBattles",
+        "totalPurges",
+        "endlessBestWave",
+        "bossRushBestStage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/GameAccount"
+      },
+      "description": "Private owner-only saved game account linked to Facebook authentication."
+    }
+  }
+}

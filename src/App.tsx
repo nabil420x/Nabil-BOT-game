@@ -22,6 +22,7 @@ import { VictoryModal } from './components/VictoryModal';
 import { SystemHealthOverlay } from './components/SystemHealthOverlay';
 import { TouchControlsOverlay } from './components/TouchControlsOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { YouTubeMusicPlayer } from './components/YouTubeMusicPlayer';
 import {
   UpgradeId,
   loadDifficultyMode,
@@ -38,6 +39,16 @@ import { loadActiveCraft, loadUnlockedCrafts } from './game/crafts';
 import { WEAPON_ORDER } from './game/weapons';
 import { loadDiamonds } from './game/diamonds';
 import { loadUserProfile } from './game/profile';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth } from './firebase';
+import {
+  formatFirebaseAuthError,
+  loadOrCreateCloudAccount,
+  saveCurrentProgressToCloud,
+  signInWithFacebookAccount,
+  signOutFacebookAccount,
+  type AccountUiState,
+} from './game/accountSync';
 import {
   parseDuelInviteFromSearch,
   type DuelCameraMode,
@@ -122,6 +133,16 @@ export default function App() {
   });
   const [rotatePromptDismissed, setRotatePromptDismissed] = useState(false);
   const [tiltHintVisible, setTiltHintVisible] = useState(false);
+  const [accountState, setAccountState] = useState<AccountUiState>({
+    status: 'signed_out',
+    saving: false,
+    error: null,
+    notice: null,
+    lastSavedAt: null,
+    account: null,
+  });
+  const firebaseUserRef = useRef<User | null>(null);
+  const skipNextAuthSyncRef = useRef<boolean>(false);
 
   // Stats sync throttle to avoid excessive 60Hz React renders
   const lastSyncRef = useRef<number>(0);
@@ -198,6 +219,50 @@ export default function App() {
     []
   );
 
+  const syncReactWalletAndEngineFromStorage = useCallback(() => {
+    if (engineRef.current) {
+      const reloaded = engineRef.current.reloadSavedProgressFromStorage();
+      setBestScore(reloaded.bestScore);
+      setHighestLevelUnlocked(reloaded.highestLevelUnlocked);
+      setWalletCoins(engineRef.current.stats.coins);
+      setWalletDiamonds(engineRef.current.stats.diamonds ?? loadDiamonds());
+      setUnlockedWeapons({ ...engineRef.current.stats.unlockedWeapons });
+      setActiveWeapon(engineRef.current.stats.activeWeapon);
+      setActiveCraft(engineRef.current.activeCraft);
+      setUnlockedCrafts({ ...engineRef.current.unlockedCrafts });
+    } else if (typeof window !== 'undefined') {
+      setBestScore(parseInt(localStorage.getItem('neon_vanguard_best') || '0', 10) || 0);
+      setHighestLevelUnlocked(Math.max(1, parseInt(localStorage.getItem('nabilbot_unlocked_level') || '1', 10) || 1));
+      setWalletCoins(Math.max(0, parseInt(localStorage.getItem('nabilbot_coins') || '500', 10) || 0));
+      setWalletDiamonds(loadDiamonds());
+    }
+    setEndlessBestWave(loadEndlessRecord().bestWave);
+    setBossRushBestStage(loadBossRushRecord().bestStage);
+  }, []);
+
+  const persistCloudProgressIfSignedIn = useCallback(async (noticeText?: string) => {
+    const currentUser = firebaseUserRef.current || auth.currentUser;
+    if (!currentUser) return;
+    setAccountState((prev) => ({ ...prev, saving: true, error: null }));
+    try {
+      const updated = await saveCurrentProgressToCloud(currentUser);
+      setAccountState({
+        status: 'signed_in',
+        saving: false,
+        error: null,
+        notice: noticeText ?? 'Cloud progress saved ✓',
+        lastSavedAt: Date.now(),
+        account: updated,
+      });
+    } catch (error) {
+      setAccountState((prev) => ({
+        ...prev,
+        saving: false,
+        error: formatFirebaseAuthError(error),
+      }));
+    }
+  }, []);
+
   const handleStateChange = useCallback((state: GameState) => {
     setGameState(state);
     if (state === 'gameover' || state === 'victory') {
@@ -213,8 +278,9 @@ export default function App() {
       setUnclaimedEventsCount(getUnclaimedGlobalEventRewardsCount(loadGlobalEventState()));
       setEndlessBestWave(loadEndlessRecord().bestWave);
       setBossRushBestStage(loadBossRushRecord().bestStage);
+      void persistCloudProgressIfSignedIn('Run progress auto-saved ✓');
     }
-  }, []);
+  }, [persistCloudProgressIfSignedIn]);
 
   // Initialize engine once on mount
   useEffect(() => {
@@ -278,6 +344,111 @@ export default function App() {
       engineRef.current = null;
     };
   }, [handleStateChange, handleStatsSync]);
+
+  // Listen for Firebase Facebook authentication state changes & auto-restore cloud account
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      firebaseUserRef.current = user;
+      if (!user) {
+        setAccountState({
+          status: 'signed_out',
+          saving: false,
+          error: null,
+          notice: null,
+          lastSavedAt: null,
+          account: null,
+        });
+        return;
+      }
+
+      if (skipNextAuthSyncRef.current) {
+        skipNextAuthSyncRef.current = false;
+        return;
+      }
+
+      setAccountState((prev) => ({
+        ...prev,
+        status: 'loading',
+        error: null,
+      }));
+      try {
+        const res = await loadOrCreateCloudAccount(user);
+        syncReactWalletAndEngineFromStorage();
+        setAccountState({
+          status: 'signed_in',
+          saving: false,
+          error: null,
+          notice: res.isNewAccount ? 'Account created & saved ✓' : 'Cloud save loaded ✓',
+          lastSavedAt: Date.now(),
+          account: res.account,
+        });
+      } catch (error) {
+        setAccountState((prev) => ({
+          ...prev,
+          status: 'signed_out',
+          saving: false,
+          error: formatFirebaseAuthError(error),
+        }));
+      }
+    });
+
+    return () => unsubscribe();
+  }, [syncReactWalletAndEngineFromStorage]);
+
+  const handleFacebookLogin = useCallback(async () => {
+    setAccountState((prev) => ({
+      ...prev,
+      status: 'loading',
+      error: null,
+      notice: null,
+    }));
+    skipNextAuthSyncRef.current = true;
+    try {
+      const res = await signInWithFacebookAccount();
+      firebaseUserRef.current = auth.currentUser;
+      syncReactWalletAndEngineFromStorage();
+      setAccountState({
+        status: 'signed_in',
+        saving: false,
+        error: null,
+        notice: res.isNewAccount ? 'Account created & saved ✓' : 'Welcome back! Save loaded ✓',
+        lastSavedAt: Date.now(),
+        account: res.account,
+      });
+    } catch (error) {
+      skipNextAuthSyncRef.current = false;
+      setAccountState((prev) => ({
+        ...prev,
+        status: firebaseUserRef.current ? 'signed_in' : 'signed_out',
+        saving: false,
+        error: formatFirebaseAuthError(error),
+      }));
+    }
+  }, [syncReactWalletAndEngineFromStorage]);
+
+  const handleSaveAccount = useCallback(() => {
+    void persistCloudProgressIfSignedIn('Account progress saved to cloud ✓');
+  }, [persistCloudProgressIfSignedIn]);
+
+  const handleFacebookLogout = useCallback(async () => {
+    try {
+      await signOutFacebookAccount();
+      firebaseUserRef.current = null;
+      setAccountState({
+        status: 'signed_out',
+        saving: false,
+        error: null,
+        notice: null,
+        lastSavedAt: null,
+        account: null,
+      });
+    } catch (error) {
+      setAccountState((prev) => ({
+        ...prev,
+        error: formatFirebaseAuthError(error),
+      }));
+    }
+  }, []);
 
   // Keep engine informed when full-screen overlays cover the canvas to save phone battery/GPU
   useEffect(() => {
@@ -896,6 +1067,10 @@ export default function App() {
           renderDimension={renderDimension}
           onChangeRenderDimension={handleChangeRenderDimension}
           onPlay3DVersion={handlePlay3DVersion}
+          accountState={accountState}
+          onFacebookLogin={() => void handleFacebookLogin()}
+          onSaveAccount={handleSaveAccount}
+          onFacebookLogout={() => void handleFacebookLogout()}
         />
       )}
 
@@ -1215,6 +1390,7 @@ export default function App() {
       )}
 
       <OfflineIndicator />
+      <YouTubeMusicPlayer />
     </div>
   );
 }

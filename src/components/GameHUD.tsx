@@ -1,9 +1,10 @@
 import React from 'react';
-import { Volume2, VolumeX, Pause, Zap, Shield, Cpu, Flame, Award, CloudLightning, Wind, Activity, Radar, Gamepad2, Target, Gauge, Maximize2, Minimize2, Video } from 'lucide-react';
+import { Volume2, VolumeX, Pause, Zap, Shield, Cpu, Flame, Award, CloudLightning, Wind, Activity, Radar, Gamepad2, Target, Gauge, Maximize2, Minimize2, Video, Music } from 'lucide-react';
 import { PlayerStats, WeaponType } from '../game/types';
 import type { CameraView3D } from '../game/three/renderer3d';
 import { WEAPONS, WEAPON_ORDER } from '../game/weapons';
 import { soundEngine } from '../game/audio';
+import { bgMusicController } from '../game/music';
 import {
   UPGRADES,
   UpgradeId,
@@ -69,11 +70,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onCycleCameraView3D,
 }) => {
   const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
+  const [bgMusicEnabled, setBgMusicEnabled] = React.useState(() => bgMusicController.isEnabled());
   const [upgradeDrawerOpen, setUpgradeDrawerOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    return bgMusicController.subscribe(() => {
+      setBgMusicEnabled(bgMusicController.isEnabled());
+    });
+  }, []);
 
   const toggleMute = (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsMuted(soundEngine.toggleMute());
+  };
+
+  const toggleBgMusic = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.currentTarget.blur();
+    bgMusicController.toggle();
   };
 
   const shieldPercent = Math.max(0, Math.min(100, (stats.currentShield / stats.maxShield) * 100));
@@ -288,6 +302,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <Radar className="w-3.5 h-3.5 text-cyan-400" />
                 </button>
               )}
+              <button
+                type="button"
+                data-testid="hud-music-toggle-compact"
+                onClick={toggleBgMusic}
+                className={`p-1.5 rounded-lg border cursor-pointer ${
+                  bgMusicEnabled
+                    ? 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/60'
+                    : 'bg-[#0a1220]/90 text-slate-500 border-slate-700'
+                }`}
+                title={bgMusicEnabled ? 'Turn Off Background Music' : 'Turn On Background Music'}
+                aria-label={bgMusicEnabled ? 'Turn Off Background Music' : 'Turn On Background Music'}
+                tabIndex={-1}
+              >
+                <Music className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={toggleMute}
@@ -898,6 +927,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 <span className="hidden sm:inline">SYS</span>
               </button>
             )}
+            <button
+              type="button"
+              data-testid="hud-music-toggle"
+              onClick={toggleBgMusic}
+              className={`pointer-events-auto p-1.5 sm:p-2 rounded border transition-colors focus:outline-none cursor-pointer ${
+                bgMusicEnabled
+                  ? 'bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border-fuchsia-400/60'
+                  : 'bg-[#0a1220]/90 hover:bg-slate-800 text-slate-500 border-slate-700'
+              }`}
+              title={bgMusicEnabled ? 'Turn Off Background Music' : 'Turn On Background Music'}
+              aria-label={bgMusicEnabled ? 'Turn Off Background Music' : 'Turn On Background Music'}
+              tabIndex={-1}
+            >
+              <Music className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </button>
             <button
               onClick={toggleMute}
               className="pointer-events-auto p-1.5 sm:p-2 bg-[#0a1220]/90 hover:bg-slate-800 text-cyan-400 rounded border border-cyan-500/30 transition-colors focus:outline-none cursor-pointer"

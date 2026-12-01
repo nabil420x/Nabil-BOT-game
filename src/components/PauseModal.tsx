@@ -1,6 +1,7 @@
 import React from 'react';
-import { Play, RotateCcw, Home, Volume2, VolumeX, Gauge } from 'lucide-react';
+import { Play, RotateCcw, Home, Volume2, VolumeX, Gauge, Music } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { bgMusicController } from '../game/music';
 import { PerformanceMode } from '../game/rules';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -20,9 +21,20 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onChangePerformanceMode,
 }) => {
   const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
+  const [bgMusicEnabled, setBgMusicEnabled] = React.useState(() => bgMusicController.isEnabled());
+
+  React.useEffect(() => {
+    return bgMusicController.subscribe(() => {
+      setBgMusicEnabled(bgMusicController.isEnabled());
+    });
+  }, []);
 
   const handleToggleMute = () => {
     setIsMuted(soundEngine.toggleMute());
+  };
+
+  const handleToggleBgMusic = () => {
+    bgMusicController.toggle();
   };
 
   return (
@@ -102,15 +114,33 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </div>
         )}
 
-        <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-          <span>AUDIO STATUS:</span>
-          <button
-            onClick={handleToggleMute}
-            className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-700 rounded text-cyan-400 hover:text-cyan-300 cursor-pointer"
-          >
-            {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5" />}
-            <span>{isMuted ? 'MUTED' : 'ACTIVE'}</span>
-          </button>
+        <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-col gap-2 text-xs text-slate-400">
+          <div className="flex items-center justify-between">
+            <span>BACKGROUND MUSIC:</span>
+            <button
+              type="button"
+              data-testid="pause-music-toggle"
+              onClick={handleToggleBgMusic}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded border font-bold cursor-pointer ${
+                bgMusicEnabled
+                  ? 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-300 hover:bg-fuchsia-500/30'
+                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span>{bgMusicEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+          </div>
+          <div className="flex items-center justify-between">
+            <span>SFX AUDIO STATUS:</span>
+            <button
+              onClick={handleToggleMute}
+              className="flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-700 rounded text-cyan-400 hover:text-cyan-300 cursor-pointer"
+            >
+              {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5" />}
+              <span>{isMuted ? 'MUTED' : 'ACTIVE'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

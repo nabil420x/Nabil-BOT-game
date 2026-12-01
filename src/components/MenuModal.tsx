@@ -1,8 +1,10 @@
 import React from 'react';
-import { X, Trophy, Medal, User, Gift, Globe, Swords, Crown, Infinity as InfinityIcon, Clock, Gauge, Volume2, VolumeX, Box, Play } from 'lucide-react';
+import { X, Trophy, Medal, User, Gift, Globe, Swords, Crown, Infinity as InfinityIcon, Clock, Gauge, Volume2, VolumeX, Box, Play, Music, Cloud, CloudUpload, LogOut, ShieldCheck } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { bgMusicController, DEFAULT_BG_MUSIC_TITLE } from '../game/music';
 import { PerformanceMode } from '../game/rules';
 import type { RenderDimensionMode } from '../game/engine';
+import type { AccountUiState } from '../game/accountSync';
 
 interface MenuModalProps {
   isOpen: boolean;
@@ -25,6 +27,10 @@ interface MenuModalProps {
   renderDimension?: RenderDimensionMode;
   onChangeRenderDimension?: (mode: RenderDimensionMode) => void;
   onPlay3DVersion?: () => void;
+  accountState?: AccountUiState;
+  onFacebookLogin?: () => void;
+  onSaveAccount?: () => void;
+  onFacebookLogout?: () => void;
 }
 
 export const MenuModal: React.FC<MenuModalProps> = ({
@@ -48,8 +54,21 @@ export const MenuModal: React.FC<MenuModalProps> = ({
   renderDimension = '2d',
   onChangeRenderDimension,
   onPlay3DVersion,
+  accountState,
+  onFacebookLogin,
+  onSaveAccount,
+  onFacebookLogout,
 }) => {
   const [isMuted, setIsMuted] = React.useState(soundEngine.getMuted());
+  const [bgMusicEnabled, setBgMusicEnabled] = React.useState(() => bgMusicController.isEnabled());
+  const [bgMusicVolume, setBgMusicVolume] = React.useState(() => bgMusicController.getVolume());
+
+  React.useEffect(() => {
+    return bgMusicController.subscribe(() => {
+      setBgMusicEnabled(bgMusicController.isEnabled());
+      setBgMusicVolume(bgMusicController.getVolume());
+    });
+  }, []);
 
   if (!isOpen) return null;
 
@@ -57,6 +76,14 @@ export const MenuModal: React.FC<MenuModalProps> = ({
     const muted = soundEngine.toggleMute();
     setIsMuted(muted);
   };
+
+  const handleToggleBgMusic = () => {
+    bgMusicController.toggle();
+  };
+
+  const isAccountSignedIn = accountState?.status === 'signed_in' && Boolean(accountState.account);
+  const isAccountLoading = accountState?.status === 'loading';
+  const savedAccount = accountState?.account;
 
   return (
     <div className="absolute inset-0 z-50 bg-[#030712]/88 flex items-center justify-center p-4 select-none pointer-events-auto">
@@ -74,6 +101,116 @@ export const MenuModal: React.FC<MenuModalProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Facebook Login & Cloud Account Save Card */}
+        <div
+          data-testid="menu-facebook-account-card"
+          className="mb-4 p-3.5 rounded-xl bg-gradient-to-br from-[#0b1b36]/95 via-slate-900/95 to-[#071318] border-2 border-[#1877F2]/60 shadow-[0_0_24px_rgba(24,119,242,0.22)] flex flex-col gap-2.5"
+        >
+          {isAccountSignedIn && savedAccount ? (
+            <>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {savedAccount.photoUrl ? (
+                    <img
+                      src={savedAccount.photoUrl}
+                      alt={savedAccount.displayName}
+                      className="w-10 h-10 rounded-lg border border-sky-400/60 object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-lg bg-[#1877F2]/25 border border-[#1877F2]/70 flex items-center justify-center text-sm font-black text-sky-200 shrink-0">
+                      {savedAccount.displayName.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-black text-white truncate flex items-center gap-1.5">
+                      <span className="truncate">{savedAccount.displayName}</span>
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    </div>
+                    <div className="text-[10px] font-mono text-sky-200/85 truncate">
+                      ID: {savedAccount.callsign} · Lvl {savedAccount.highestLevelUnlocked} · Best {savedAccount.bestScore.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-mono font-bold text-emerald-300 uppercase shrink-0">
+                  SAVED
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                <div className="text-[10px] font-mono text-slate-300 flex items-center gap-1.5">
+                  <Cloud className="w-3.5 h-3.5 text-sky-400" />
+                  <span>
+                    {accountState?.notice ||
+                      (accountState?.lastSavedAt
+                        ? `Last synced ${new Date(accountState.lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                        : 'Cloud account active')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {onSaveAccount && (
+                    <button
+                      type="button"
+                      data-testid="menu-save-account-btn"
+                      disabled={accountState?.saving}
+                      onClick={onSaveAccount}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/60 text-emerald-200 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <CloudUpload className="w-3.5 h-3.5" />
+                      <span>{accountState?.saving ? 'SAVING...' : 'SAVE ACCOUNT'}</span>
+                    </button>
+                  )}
+                  {onFacebookLogout && (
+                    <button
+                      type="button"
+                      data-testid="menu-logout-btn"
+                      onClick={onFacebookLogout}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                    >
+                      <LogOut className="w-3 h-3" />
+                      <span>LOGOUT</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-black text-white tracking-wider uppercase flex items-center gap-1.5">
+                  <Cloud className="w-4 h-4 text-[#4c9aff] shrink-0" />
+                  <span>FACEBOOK ACCOUNT &amp; CLOUD SAVE</span>
+                </div>
+                <div className="text-[10px] text-slate-300 font-mono mt-0.5 leading-snug">
+                  Create &amp; save your progress (coins, diamonds, levels &amp; gear) across sessions.
+                </div>
+              </div>
+              {onFacebookLogin && (
+                <button
+                  type="button"
+                  data-testid="menu-facebook-login-btn"
+                  disabled={isAccountLoading}
+                  onClick={onFacebookLogin}
+                  className="px-3.5 py-2 rounded-lg bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-60 text-white font-black text-[11px] uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(24,119,242,0.45)] transition-all cursor-pointer shrink-0"
+                >
+                  <svg className="w-4 h-4 fill-white shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M22.675 0h-21.35C.597 0 0 .597 0 1.326v21.348C0 23.403.597 24 1.326 24h11.495v-9.294H9.691v-3.622h3.13V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116C23.403 24 24 23.403 24 22.674V1.326C24 .597 23.403 0 22.675 0z" />
+                  </svg>
+                  <span>{isAccountLoading ? 'CONNECTING...' : 'LOGIN WITH FACEBOOK'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {accountState?.error && (
+            <div
+              data-testid="menu-facebook-error"
+              className="px-2.5 py-1.5 rounded-lg bg-amber-950/75 border border-amber-400/50 text-[10px] font-mono text-amber-200 leading-snug"
+            >
+              {accountState.error}
+            </div>
+          )}
         </div>
 
         {/* Featured 3D Version Launcher & 2D/3D Dimension Switcher */}
@@ -302,24 +439,71 @@ export const MenuModal: React.FC<MenuModalProps> = ({
         </div>
 
         {/* System & Audio Settings */}
-        <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          {onCyclePerformanceMode && (
+        <div className="pt-4 border-t border-slate-800 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-slate-900/90 border border-fuchsia-500/35">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Music className={`w-4 h-4 shrink-0 ${bgMusicEnabled ? 'text-fuchsia-400' : 'text-slate-500'}`} />
+              <div className="min-w-0">
+                <div className="text-[11px] font-black text-white uppercase tracking-wider truncate">
+                  BG MUSIC · {DEFAULT_BG_MUSIC_TITLE}
+                </div>
+                <div className="text-[10px] font-mono text-slate-400">
+                  {bgMusicEnabled ? `Playing across all screens (${bgMusicVolume}%)` : 'Music turned off in settings'}
+                </div>
+              </div>
+            </div>
             <button
-              onClick={onCyclePerformanceMode}
-              className="px-3 py-2 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300 font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+              type="button"
+              data-testid="menu-music-toggle"
+              onClick={handleToggleBgMusic}
+              className={`px-3 py-1.5 rounded-lg border font-mono font-black text-[11px] uppercase tracking-wider transition-colors cursor-pointer shrink-0 ${
+                bgMusicEnabled
+                  ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200 hover:bg-fuchsia-500/35'
+                  : 'bg-slate-800 border-slate-600 text-slate-300 hover:text-white'
+              }`}
             >
-              <Gauge className="w-4 h-4" />
-              <span>FPS Mode: {performanceMode.toUpperCase()}</span>
+              {bgMusicEnabled ? 'MUSIC: ON' : 'MUSIC: OFF'}
             </button>
+          </div>
+
+          {bgMusicEnabled && (
+            <div className="flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800">
+              <label htmlFor="menu-music-volume" className="text-[10px] font-mono uppercase tracking-wider text-slate-300 shrink-0">
+                Music Vol
+              </label>
+              <input
+                id="menu-music-volume"
+                data-testid="menu-music-volume"
+                type="range"
+                min={0}
+                max={100}
+                value={bgMusicVolume}
+                onChange={(e) => bgMusicController.setVolume(Number(e.target.value))}
+                className="w-full accent-fuchsia-400 cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-fuchsia-300 w-8 text-right">{bgMusicVolume}%</span>
+            </div>
           )}
 
-          <button
-            onClick={handleToggleMute}
-            className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
-          >
-            {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-cyan-400" />}
-            <span>Audio: {isMuted ? 'Muted' : 'Active'}</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {onCyclePerformanceMode && (
+              <button
+                onClick={onCyclePerformanceMode}
+                className="px-3 py-2 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300 font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+              >
+                <Gauge className="w-4 h-4" />
+                <span>FPS Mode: {performanceMode.toUpperCase()}</span>
+              </button>
+            )}
+
+            <button
+              onClick={handleToggleMute}
+              className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+            >
+              {isMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-cyan-400" />}
+              <span>SFX Audio: {isMuted ? 'Muted' : 'Active'}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
